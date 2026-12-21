@@ -24,7 +24,7 @@
     "jsplumb": "^2.15.6",
     "mitt": "^3.0.1",
     "nprogress": "^0.2.0",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "print-js": "^1.6.0",
     "qrcodejs2-fixes": "^0.0.2",
     "qs": "^6.17.2",
@@ -35,8 +35,8 @@
     "vue-clipboard3": "^2.0.0",
     "vue-demi": "^0.14.10",
     "vue-grid-layout": "^3.0.0-beta1",
-    "vue-i18n": "^11.4.28",
-    "vue-router": "^5.7.0"
+    "vue-i18n": "^11.5.2",
+    "vue-router": "^5.7.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -50,10 +50,10 @@
     "eslint": "^10.16.0",
     "eslint-plugin-vue": "^10.13.0",
     "globals": "^17.15.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "sass": "^1.109.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vite-plugin-cdn-import": "^1.0.1",
     "vite-plugin-compression": "^0.5.1",
     "vite-plugin-vue-setup-extend-plus": "^0.1.0",
