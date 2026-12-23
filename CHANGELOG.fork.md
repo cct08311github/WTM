@@ -10,11 +10,14 @@ fork 的版本号为四段式：`<上游版本>.<fork 修订号>`，例如 `10.0
 * 四段式版本不会与上游在 nuget.org 上发布的三段式版本冲突，且大于对应的上游版本（`10.0.0.2` > `10.0.0`）
 * 每次发布 fork 版本时 `ForkRevision` 加 1；合并上游的版本号升级后重置为 1
 
-## 10.0.0.23(未发布)
+## 10.0.0.23(2026-12-24)
 
 * **修复（默认行为变更，涉及 LayUI 受保护路径）：**   导入 VM（`BaseImportVM<T, P>`，同步与异步保存）读取 Excel 时，遇到第一个空白行就停止，之后的数据全部被忽略，没有任何提示，导入仍返回成功（#563）。现在空白行只略过，后面的行照常读取与验证；没有单元格的行、单元格全是空字符串或空格的行（含以共用字符串存储的空格，原本不算空白）都算空白行。错误的行号同时改为工作表的实际行号：原本是逐行累加的计数器，文件中缺行时会偏移，`FormatData`/`FormatSingleData` 的转换错误则固定显示第 2 行；`ExcelIndex`、验证错误、重复数据的提示与错误文件都使用同一个行号。可观察的变化：空白行下方若有备注或合计，现在会被当成数据验证，通过验证就会导入；请移除，或改放其他工作表。覆写 `SetTemplateData` 且不调用基类的子类不受影响；模板格式、任一行有错就整批不保存的规则、公开与受保护的 API 都不变，没有新增设置。回滚：还原该次提交，不涉及数据格式。详见 FORK.md 第 41 节。
 * **修复（默认行为变更，涉及 LayUI 受保护路径）：**   表单带来的子表（`BaseCRUDVM.DoEdit`/`DoEditAsync`，`updateAllFields = false`）与表格编辑（`BasePagedListVM.UpdateEntityList`）原本把“第一行提交的字段”套用到所有行：只有后面的行提交的字段不会更新，只有第一行提交的字段则在其他行被写成空值，都没有提示（#564）。现在每一行只更新自己提交的字段；请求完全没有描述的行（例如代码只设置了 `[0]` 的键）沿用第一行的字段，与原本相同。行以提交的 `ID` 对应，没有 `ID` 才用顺序，因此服务器端代码在保存前重排或移除行也不会对错行。同时调整：JSON 请求记录数组中每个对象的字段（`Entity.Majors[1].MajorCode`，原本只记录第一个），`PostedBody` 新增 `RowIds`；`PUT` 与 `[ValidateFormItemOnly]` 动作的验证错误按该行自己提交的字段决定是否保留；表格编辑的文件参考检查使用与写入相同的逐行字段。可观察的变化：依赖“没提交的字段会被清空”的客户端，需要明确提交该字段与空值；不经过 `ff.PostForm` 的原生 HTML 表单，未勾选的 checkbox 不会提交，该行的值保持不变，需要另外提交 `false`（LayUI 的表单脚本已经会提交）。`updateAllFields = true`、子表行的新增与删除、`[CanNotEdit]` 与框架管理成员的保护不变，没有新增设置。回滚：还原该次提交，不涉及数据格式。详见 FORK.md 第 42 节。
 * **强化：**   JSON 请求主体的字段解析（`BodyConverter`）先确认主体是 JSON 对象，其他合法的 JSON 值没有字段可列，返回空的结果；读到输入结尾时一定结束（#567）。对象主体列出的字段、行号与 `ID` 不变，不合法的 JSON 仍抛出 `JsonException`。不涉及 LayUI 受保护路径，没有新增设置。回滚：还原该次提交。详见 FORK.md 第 43 节。
+* **修改（升级前请检查 SQL Server 连接字符串）：**   `Microsoft.EntityFrameworkCore.SqlServer` 10.0.14 → 10.0.16（#488、#552），间接依赖 `Microsoft.Data.SqlClient` 6.1.7 → 6.1.8。按 SqlClient 的发布公告，使用托管网络（Linux 与 macOS 的默认值，Windows 需自行开启）时，连接字符串设置的 `HostNameInCertificate` 会取代服务器名称作为证书验证的依据：该值不在服务器证书的 subject 或 subject alternative name 中，连接就会失败，即使服务器名称相符。没有设置这个关键字的连接不受影响。升级前请确认该值在证书中，否则修正或移除。
+* **修改：**   升级依赖（均在同一主版本内，WTM 没有因此修改源码）：`Microsoft.EntityFrameworkCore.Relational`、`Sqlite`、`InMemory` 10.0.14 → 10.0.16（#468、#480、#481、#536、#545、#546）；`Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 → 10.0.4（#492）；`Quartz` 3.22.9 → 3.22.14（#470、#493、#515、#538，没有数据库 schema 变更，public API 只有新增；WTM 默认使用 RAMJobStore，对已暂停的群组再次暂停时，会一并暂停群组内单独恢复过的 job 与 trigger）；`System.Security.Cryptography.Pkcs` 10.0.14 → 10.0.16（#471、#553）、`System.Security.Cryptography.Xml` 10.0.14 → 10.0.15（#501）；`Microsoft.AspNetCore.Authentication.JwtBearer`、`Microsoft.AspNetCore.DataProtection` 10.0.14 → 10.0.15（#502、#516）；`Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation`、`Microsoft.AspNetCore.SpaServices.Extensions` 10.0.14 → 10.0.16（#525、#526、#529、#530）。
+* **修改（demo 与 CI，不影响 NuGet 包）：**   Vue3 demo 前端需要 Node 22.12 以上，CI 同步改用 Node 22（#509）；demo 前端依赖例行升级；上游检查工作流程指定在本 fork 建立 Issue（#561）。
 
 ## 10.0.0.22(2026-11-14)
 
