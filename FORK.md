@@ -164,7 +164,7 @@ git merge --no-ff upstream/dotnet10
 | `src/WalkingTec.Mvvm.Core/ConfigOptions/JwtOptions.cs` | `CreateValidationParameters()`／`CreateBearerValidationParameters()`、不安全金鑰檢查、`AllowInsecureKey`、`AllowTokensWithoutExpiry`、熱重載偵測 | #1、#2、#3、#15、#21、#33 |
 | `src/WalkingTec.Mvvm.Core/ConfigOptions/Configs.cs` | `ExposeExceptionDetails`、`BufferJsonBodyOnly`、`WorkflowOptions` | #26、#17、#13 |
 | `src/WalkingTec.Mvvm.Core/ConfigOptions/Cors.cs` | `AllowCredentialsWithAnyOrigin` | #12 |
-| `src/WalkingTec.Mvvm.Core/BaseImportVM.cs` | 依欄位參照讀取儲存格 | #86 |
+| `src/WalkingTec.Mvvm.Core/BaseImportVM.cs` | 依欄位參照讀取儲存格；略過空白列、列號取工作表的實際列號（第 41 節） | #86、#563 |
 | `src/WalkingTec.Mvvm.Core/BasePagedListVM.cs` | 匯出 zip 路徑改用 `Path.Combine`；stylesheet 符合 schema；`SetFormat` 回傳 `ColumnFormatInfo`／`List<ColumnFormatInfo>` 的列匯出按鈕文字，不再寫入型別名稱 | #89、#87、#289 |
 | `src/WalkingTec.Mvvm.Core/BaseTemplateVM.cs` | 範本的元素順序、ARGB 色碼、保護密碼的 hash | #87 |
 | `src/WalkingTec.Mvvm.Core/Support/FileHandlers/WtmLocalFileHandler.cs` | 上傳路徑限制在根目錄內、檔名與副檔名清理、group fallback、根目錄外的已存路徑記 warning | #11 |
@@ -1370,3 +1370,35 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **LayUI 影響**：不修改 LayUI 的 TagHelper、檢視或受保護路徑。LayUI 表單送出的 `Entity.*` 欄位照舊處理，只有上述成員被略過；產生器產生的編輯頁若含有這些欄位（例如 `IsValid` 開關），畫面照常顯示，但送出後該欄位不會被儲存（見遷移步驟 1）。刪除按鈕走軟刪除流程，行為不變。
 
 **測試**：Core.Test 的 `GenericEditProtectedMembersTest`（共用判斷的介面與名稱規則；表單編輯的同步與非同步、欄位名稱大小寫、`updateAllFields` 本文不含成員時不再寫成空值；軟刪除的同步與非同步、有無送出 `IsValid`、豁免只限 `IsValid`；子表資料列；表格編輯與新增資料列的 `TenantCode`（使用一般測試資料內容並以 `SetTenantCode` 設定租戶：租戶使用者編輯自己的資料列；請求帶來其他租戶或沒有租戶的資料列 ID 時不被更新且整批失敗；宿主使用者編輯沒有租戶的資料列）；新增資料列（表格編輯與子表）的框架成員與舊行為；`ITenant` 實作在基底類別、衍生實體、以 `new` 隱藏屬性；軟刪除請求帶 `Entity.TenantCode`；批量修改的同步與非同步；匯入覆蓋；非 `IPersistPoco` 的 `IsValid` 仍可編輯；開關開啟時各路徑恢復寫入；設定繫結拒絕非布林值；啟動警告）。Admin.Test 的 `FrameworkUserProtectedMembersEditTest`（使用者編輯：`IsValid` 仍可改，`TenantCode`、建立者不被寫入）。停用共用判斷、停用匯入判斷、移除軟刪除豁免、移除表格新增的租戶設定或讓更新戳記恢復為有條件時，上述測試會失敗（變異檢查）。
+
+## 41. 匯入略過空白列，錯誤列號改用工作表的實際列號（#563，行為變更）
+
+**範圍**：`BaseImportVM<T, P>.SetTemplateData()` 讀取資料列與 `SetEntityData()` 的欄位轉換錯誤，同步與非同步存檔（`BatchSaveData`、`BatchSaveDataAsync`）共用。覆寫 `SetTemplateData` 且不呼叫基底的子類不套用新的讀取方式。
+
+**原本的行為**：讀到第一個空白列就結束，之後的資料全部被忽略，沒有錯誤訊息，匯入仍回傳成功。只有檔案裡存在的空白列（留有格式或清空過內容）會這樣；檔案裡完全沒有記錄的列本來就會繼續讀，但後面的列號因此偏移。
+
+**變更**：
+
+| 項目 | 行為 |
+|---|---|
+| 空白列 | 略過，後面的列照常讀取與驗證；連續多少列都一樣 |
+| 空白的判斷 | 範本欄位範圍內沒有儲存格，或儲存格都是空字串、空格。以共用字串儲存的空格（Excel 的一般存法）現在也算空白，原本會被當成資料驗證 |
+| 列號 | 取工作表的實際列號（`Row.RowIndex`，標題列為第 1 列）。檔案沒有寫列號、列號沒有遞增或超過 1,048,576 時，用前一列加 1，因此不重複 |
+| 使用列號的地方 | `ExcelIndex`、儲存格格式錯誤、模型驗證、重複資料、多列對應同一筆（第 32 節）、錯誤檔 |
+| 欄位轉換錯誤 | `FormatData`／`FormatSingleData` 的錯誤原本固定是第 2 列，現在是該筆資料的 `ExcelIndex`。覆寫 `SetTemplateData` 而沒有設定 `ExcelIndex` 時維持第 2 列（0 代表整個檔案的錯誤） |
+| 共用字串 | 一次匯入只讀取一次共用字串表；`GetCellTextValue` 的簽章與結果不變 |
+| 設定與 API | 無新設定；新增與修改的成員皆為 private，公開與受保護的 API 沒有變更 |
+
+**為什麼必要**：資料無聲遺漏，使用者以為匯入完整；錯誤列號不正確時，錯誤檔會標在別的列，或完全沒有標示。
+
+**考慮過的替代方案**：(1) 空白列之後還有資料就報錯：目前能匯入的缺列檔案也得一起擋，否則兩種空白列的規則不同。(2) 連續 10 列空白才停止（上游的做法）：之後的資料仍會無聲遺漏。
+
+**影響與遷移**：空白列下方若有備註、簽核欄或合計，原本不會讀到，現在會被當成資料驗證；沒有通過驗證時整批不存檔並回報列號，通過驗證就會匯入。升級前檢查常用的匯入檔，把這類內容移除或改放其他工作表。過去匯入過的檔案若含空白列，可能有沒匯入的資料，需要自行核對。
+
+**LayUI 影響**：`BaseImportVM` 是 LayUI 的受保護路徑（第 3 節）。匯入頁面、範本下載與錯誤清單的程式碼沒有變更。
+
+**回滾**：還原該次提交即可，不涉及資料格式。
+
+**維護者決定**：2026-12-23 於 #563 選擇「略過空白列、照常匯入」，不另設恢復舊行為的開關（與 #397 一致），列號與空格的判斷一併修正。
+
+**測試**：Core.Test 的 `ExcelImportBlankRowTests`：空白列（沒有儲存格、空字串、空格、共用字串空格、連續 12 列、結尾 5,000 列、只有空白列）、主子表範本在空白列後的子表列、空白列與缺列之後的錯誤列號與錯誤檔、沒有列號、列號沒有遞增或超出上限、兩種欄位轉換錯誤、覆寫 `SetTemplateData`、多列對應同一筆的列號；空白列後的存檔與錯誤案例同步與非同步各一輪。`ExcelTemplateImportTests` 中原本要求「遇空白列就停」的兩個案例改為要求略過。

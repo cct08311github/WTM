@@ -416,14 +416,14 @@ namespace WalkingTec.Mvvm.Core.Test.Excel
         }
 
         [TestMethod]
-        public void RowNumbersThatDoNotIncrease_StillGiveUniqueRows()
+        public void UnusableRowNumbers_StillGiveUniqueRows()
         {
-            var vm = DocVm(Guid.NewGuid().ToString(), At(5, "001", "one"), At(5, "002", "two"), At(3, "003", "three"), At(9, "004", "four"));
+            var vm = DocVm(Guid.NewGuid().ToString(), At(5, "001", "one"), At(5, "002", "two"), At(3, "003", "three"), At(9, "004", "four"), At(4000000000, "005", "five"));
 
             vm.SetEntityList();
 
             Assert.AreEqual(0, Errors(vm).Count, Describe(vm));
-            CollectionAssert.AreEqual(new long[] { 5, 6, 7, 9 }, vm.EntityList.Select(x => x.ExcelIndex).ToList());
+            CollectionAssert.AreEqual(new long[] { 5, 6, 7, 9, 10 }, vm.EntityList.Select(x => x.ExcelIndex).ToList());
         }
 
         [TestMethod]
