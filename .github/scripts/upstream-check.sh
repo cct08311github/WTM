@@ -8,6 +8,8 @@
 #   BODY_FILE     Issue 內容輸出檔（預設 body.md）
 #   DRY_RUN       非空時只產生 BODY_FILE，不呼叫 gh
 #   GH_TOKEN      gh CLI 使用的 token（非 DRY_RUN 時需要）
+#   GH_REPO       開 Issue 的 repo（OWNER/REPO，非 DRY_RUN 時需要）。下面會加上 upstream remote，
+#                 而 gh 沒有指定 repo 時會優先選 upstream，變成去上游讀寫 Issue
 #
 # 安全：上游 commit subject 與檔名都是不受信任的資料，只經由檔案傳遞，
 # 不 eval、不放進命令列；寫入 Markdown 前移除反引號，避免跳出 code fence。
@@ -124,6 +126,9 @@ if [ -n "$DRY_RUN" ]; then
   echo "DRY_RUN：略過 gh"
   exit 0
 fi
+
+: "${GH_REPO:?請設定 GH_REPO=OWNER/REPO（本 fork），避免 gh 對上游 repo 操作}"
+export GH_REPO
 
 # 去重：已有 open 的 upstream-sync Issue 就更新它，不重複開
 EXISTING="$(gh issue list --label "$LABEL" --state open --json number,title \

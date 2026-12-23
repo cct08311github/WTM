@@ -27,4 +27,5 @@ jobs:
       - name: Check upstream and open tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: bash .github/scripts/upstream-check.sh
