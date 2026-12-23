@@ -338,6 +338,34 @@ namespace WalkingTec.Mvvm.Core.Test
             Assert.AreEqual("Entity.Majors[999].F19", names[^1]);
         }
 
+        [TestMethod]
+        [Timeout(10000)]
+        [DataRow("5")]
+        [DataRow("-1.5")]
+        [DataRow("\"text\"")]
+        [DataRow("true")]
+        [DataRow("false")]
+        [DataRow("[]")]
+        [DataRow("[5]")]
+        [DataRow(@"[{""ID"":""a""}]")]
+        public void Json_ABodyThatIsNotAnObject_HasNoFields(string json)
+        {
+            var body = Parse(json);
+
+            Assert.AreEqual(0, body.ProNames.Count, string.Join(", ", body.ProNames));
+            Assert.AreEqual(0, body.RowIds.Count);
+        }
+
+        [TestMethod]
+        [DataRow("{")]
+        [DataRow(@"{""Entity"":{""Majors"":[{""ID"":""a""}")]
+        [DataRow("[1")]
+        [DataRow("text")]
+        public void Json_AnInvalidBody_IsRejected(string json)
+        {
+            Assert.ThrowsExactly<JsonException>(() => Parse(json));
+        }
+
         // ---- the filter: recorded fields and validation errors ----------------------------------------------------------------------
 
         private class SchoolApiController : BaseApiController
@@ -349,10 +377,16 @@ namespace WalkingTec.Mvvm.Core.Test
         /// <summary>Runs the filter for a PUT of <paramref name="json"/>; the errors are what model validation reported for the whole object.</summary>
         private (BaseCRUDVM<School> Vm, List<string> Errors) Put(string json, params string[] errors)
         {
+            return Put(new BaseCRUDVM<School> { Entity = JsonSerializer.Deserialize<Dictionary<string, School>>(json, CoreProgram.DefaultJsonOption)["Entity"] }, json, "", errors);
+        }
+
+        private (BaseCRUDVM<School> Vm, List<string> Errors) Put(BaseCRUDVM<School> vm, string json, string query, params string[] errors)
+        {
             var wtm = MockWtmContext.CreateWtmContext(Dc(), "bob");
             var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
             http.Request.Method = "PUT";
             http.Request.Path = "/api/school/edit";
+            http.Request.QueryString = new QueryString(query);
             http.Connection.RemoteIpAddress = IPAddress.Loopback;
             http.Items["DONOTUSE_REQUESTBODY"] = json;
             var controller = new SchoolApiController { Wtm = wtm };
@@ -364,9 +398,21 @@ namespace WalkingTec.Mvvm.Core.Test
                 context.ModelState.AddModelError(error, "invalid");
             }
             controller.ControllerContext = new ControllerContext(context);
-            var vm = new BaseCRUDVM<School> { Entity = JsonSerializer.Deserialize<Dictionary<string, School>>(json, CoreProgram.DefaultJsonOption)["Entity"] };
             new FrameworkFilter().OnActionExecuting(new ActionExecutingContext(context, new List<IFilterMetadata>(), new Dictionary<string, object> { ["vm"] = vm }, controller));
             return (vm, controller.ModelState.Keys.ToList());
+        }
+
+        [TestMethod]
+        [Timeout(10000)]
+        [DataRow("5")]
+        [DataRow("\"text\"")]
+        [DataRow("[]")]
+        public void Filter_ABodyThatIsNotAnObject_AddsNoFields(string json)
+        {
+            var (vm, errors) = Put(new BaseCRUDVM<School>(), json, "?Entity.SchoolCode=1", "Entity.SchoolCode", "Entity.SchoolName");
+
+            CollectionAssert.AreEqual(new[] { "Entity.SchoolCode" }, vm.FC.Keys.ToList());
+            CollectionAssert.AreEqual(new[] { "Entity.SchoolCode" }, errors, "only the error of the posted field is kept");
         }
 
         [TestMethod]

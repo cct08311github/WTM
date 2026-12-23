@@ -19,6 +19,12 @@ namespace WalkingTec.Mvvm.Core.Json
             var rv = new PostedBody();
             rv.ProNames = new List<string>();
             rv.RowIds = new Dictionary<string, string>();
+            // only an object has fields; any other value is read to its end and describes nothing
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                reader.Skip();
+                return rv;
+            }
             // the names already in ProNames: a body can have many rows, so the list is not searched for every name
             var known = new HashSet<string>();
             // the arrays the reader is inside of: name, depth of the array token and index of the current element
@@ -120,7 +126,10 @@ namespace WalkingTec.Mvvm.Core.Json
                         break;
                     }
                 }
-                reader.Read();
+                if (reader.Read() == false)
+                {
+                    break;
+                }
             }
             return rv;
         }
