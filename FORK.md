@@ -224,6 +224,7 @@ git merge --no-ff upstream/dotnet10
 | `src/WalkingTec.Mvvm.Core/Extensions/DCExtension.cs`、`ConfigOptions/DataPrivilegeOptions.cs`、`test/WalkingTec.Mvvm.Core.Test/VM/DataPrivilegeBatchQueryTest.cs` | `DPWhere` 作用在投影後的檢視型別（`X_View : X`）時也套用數據權限：沿基類解析表名與外鍵；新增設定 `DataPrivilegeOptions:ResolveProjectedTypes`（預設 true）、`DataPrivilegeOptions:UnresolvedTypeMode`（`Legacy`／`Audit`／`Enforce`，預設 `Audit`） | 第 39 節 |
 | `src/WalkingTec.Mvvm.Core/BaseCRUDVM.cs`、`BaseBatchVM.cs`、`BaseImportVM.cs`、`BasePagedListVM.cs`、`BaseVM.cs`、`Support/GenericEditGuard.cs`（新增）、`Support/CanNotEditGuard.cs`、`Support/ModelPropertyUpdateRules.cs`、`ConfigOptions/GenericEditOptions.cs`（新增）、`ConfigOptions/Configs.cs`、`test/WalkingTec.Mvvm.Core.Test/GenericEditProtectedMembersTest.cs`（新增）、`test/WalkingTec.Mvvm.Admin.Test/FrameworkUserProtectedMembersEditTest.cs`（新增） | 通用編輯路徑（表單編輯、批次編輯、匯入、列表編輯）不再從請求資料寫入由框架管理的成員（租戶代碼、有效旗標、建立時間與建立者）；列表編輯以目前租戶讀取已儲存的列；新增 `GenericEditOptions` 設定（見第 40 節） | 第 40 節 |
 | `src/WalkingTec.Mvvm.Core/BaseCRUDVM.cs`、`BasePagedListVM.cs`、`Json/BodyConverter.cs`、`Support/PostedRowFields.cs`（新增）、`src/WalkingTec.Mvvm.Mvc/Filters/FrameworkFilter.cs`、`test/WalkingTec.Mvvm.Core.Test/PerRowEditFieldsTest.cs`（新增） | 子表與表格編輯逐列判斷要更新的欄位；JSON 陣列記錄每個物件的欄位與 `ID`；驗證錯誤依該列自己的欄位決定是否保留 | #564，第 42 節 |
+| `src/WalkingTec.Mvvm.Core/Json/BodyConverter.cs`、`test/WalkingTec.Mvvm.Core.Test/PerRowEditFieldsTest.cs` | JSON 請求本體不是物件時，欄位解析回傳空的結果；讀到輸入結尾時結束 | #567，第 43 節 |
 | Dependabot 的依賴升級 | 各 csproj／`package-lock.json` 的版本號 | 見各 `dependencies` PR |
 
 fork 自己新增的檔案（上游沒有，不會衝突）：`FORK.md`、`fork.props`、`CHANGELOG.fork.md`、`.github/workflows/*`、`.github/dependabot.yml`、`src/WalkingTec.Mvvm.Mvc/Helper/{WtmEnvironmentHelper（含 Oracle `Version` 檢查）,WtmCorsHelper,WorkflowApiSecurity（含 `WorkflowApiDisabledConvention`、`WorkflowApiStubRemovalConvention`）}.cs`、`src/WalkingTec.Mvvm.Mvc/_WorkflowApiDisabledController.cs`（`EnableWorkflow=false` 時 `/_WorkflowApi/*` 的 404 stub，#210）、`src/WalkingTec.Mvvm.Core/WorkFlow/WorkflowLookup.cs`、`src/WalkingTec.Mvvm.Core/Support/{JsStringEncoder,HtmlAttributeEncoder,GenericEndpointGuard,UploadFileRule}.cs`、`src/WalkingTec.Mvvm.Core/ConfigOptions/GenericEndpointOptions.cs`、`docs/security/generic-endpoint-authz.md`、`test/WalkingTec.Mvvm.LayUI.E2EHost/Controllers/ReportController.cs`（授權測試用頁面）、`src/WalkingTec.Mvvm.Core/Support/FileHandlers/FileNameSanitizer.cs`、`src/WalkingTec.Mvvm.Core/ConfigOptions/WorkflowOption.cs`、`test/WalkingTec.Mvvm.Core.Test/` 下 fork 新增的測試（`TagHelpers/LayUI/**`、`Excel/**`、`*Test.cs`）、`test/WalkingTec.Mvvm.Admin.Test/WorkflowLookupTest.cs`、`test/WalkingTec.Mvvm.LayUI.E2EHost/`（E2E 測試用的 LayUI 網站，#270）、`test/WalkingTec.Mvvm.E2E/`（Playwright E2E 測試，#270、#272）、`test/WalkingTec.Mvvm.E2E.Instrumentation/`（E2E 的路由覆蓋與 hosting startup，#272）。
@@ -1439,3 +1440,27 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **維護者決定**：2026-12-23 於 #564 選擇逐列判斷並沿用第一列作為後備，不另設恢復舊行為的開關，表格編輯一併修正。
 
 **測試**：Core.Test 的 `PerRowEditFieldsTest`：子表（多送、少送欄位的同步與非同步，新增列排第一、只設定 `[0]`、重排、移除、大小寫、受保護成員、`updateAllFields = true`）、表格編輯（逐列、只設定 `[0]`、只有後面的列帶檔案欄位）、`BodyConverter`（多個物件、`null`、巢狀、空陣列、純值陣列、1,000 列）、`FrameworkFilter`（保留與移除驗證錯誤、JSON 到存檔的完整流程）。既有的 `One2ManyDoEditFields`（4 個測試類別，只設定 `[0]`）沒有修改。
+
+## 43. 強化 JSON 請求本體的欄位解析（#567）
+
+**範圍**：`BodyConverter`。它列出 JSON 請求本體送出的欄位名稱，由 `FrameworkFilter` 寫入 `FC`（第 42 節）。
+
+**變更**：
+
+| 本體 | 行為 |
+|---|---|
+| JSON 物件 | 不變：列出欄位、列號與 `ID` |
+| 其他合法的 JSON 值（陣列、字串、數字、布林值） | 沒有欄位可列，`ProNames` 與 `RowIds` 為空 |
+| 不合法的 JSON | 不變：擲出 `JsonException`，由 `FrameworkFilter` 略過 |
+
+讀到輸入結尾時一定結束迴圈，不依賴本體的形狀。
+
+**為什麼必要**：原本的寫法假設本體一定是物件，沒有處理其他合法的 JSON 值。
+
+**影響與遷移**：不是預設行為變更，不需要遷移。模型繫結與驗證錯誤的篩選不變，沒有新增設定或 API。
+
+**LayUI 影響**：無。
+
+**回滾**：還原該次提交即可。
+
+**測試**：Core.Test 的 `PerRowEditFieldsTest`：非物件的本體、不合法的 JSON，以及經過 `FrameworkFilter` 時 `FC` 只含查詢字串的欄位。物件本體的既有測試沒有修改。
