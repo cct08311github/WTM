@@ -348,16 +348,20 @@ namespace WalkingTec.Mvvm.Core
                     }
 
                     ///
-                    int rowIndex = 2;
+                    var sharedStrings = ReadSharedStrings(workbookPart);
+                    // 行号取工作表的实际行号：错误信息、ExcelIndex 与错误文件都以它定位
+                    int rowIndex = GetSheetRowNumber(headerRow, 0);
                     for (int r = 1; r < allRows.Count; r++)
                     {
                         var row = allRows[r];
+                        rowIndex = GetSheetRowNumber(row, rowIndex);
                         // Excel omits blank cells from the XML, so cells must be placed by their column reference, not by list position
                         var cells = MapCellsByColumn(row.Elements<Cell>());
 
-                        if (IsEmptyRowOpenXml(cells, columnCount))
+                        // 空白行只略过，后面的数据照常读取（#563）
+                        if (IsEmptyRowOpenXml(cells, columnCount, workbookPart, sharedStrings))
                         {
-                            return;
+                            continue;
                         }
 
                         T result = new T();
@@ -365,7 +369,7 @@ namespace WalkingTec.Mvvm.Core
                         for (int i = 0; i < columnCount; i++)
                         {
                             cells.TryGetValue(i, out Cell currentCell);
-                            string value = GetImportCellValue(currentCell, workbookPart, ListTemplateProptetys[pIndex]);
+                            string value = GetImportCellValue(currentCell, workbookPart, sharedStrings, ListTemplateProptetys[pIndex]);
                             ExcelPropety excelPropety = CopyExcelPropety(ListTemplateProptetys[pIndex]);
 
                             if (excelPropety.DataType == ColumnDataType.Text)
@@ -379,7 +383,7 @@ namespace WalkingTec.Mvvm.Core
                                 for (int dynamicColIndex = 0; dynamicColIndex < dynamicColCount; dynamicColIndex++)
                                 {
                                     cells.TryGetValue(i + dynamicColIndex, out Cell dynamicCell);
-                                    string dv = GetImportCellValue(dynamicCell, workbookPart, excelPropety.DynamicColumns[dynamicColIndex]);
+                                    string dv = GetImportCellValue(dynamicCell, workbookPart, sharedStrings, excelPropety.DynamicColumns[dynamicColIndex]);
                                     excelPropety.DynamicColumns[dynamicColIndex].ValueValidity(dv, ErrorListVM.EntityList, rowIndex);
                                 }
                                 i = i + dynamicColCount - 1;
@@ -400,7 +404,6 @@ namespace WalkingTec.Mvvm.Core
                         }
                         result.ExcelIndex = rowIndex;
                         TemplateData.Add(result);
-                        rowIndex++;
                     }
                 }
                 return;
@@ -470,12 +473,44 @@ namespace WalkingTec.Mvvm.Core
         }
 
         /// <summary>
+        /// 一次读出共用字符串表，整个导入只读一次；没有共用字符串表时返回 null
+        /// </summary>
+        private static IReadOnlyList<string> ReadSharedStrings(WorkbookPart workbookPart)
+        {
+            return workbookPart.GetPartsOfType<SharedStringTablePart>().FirstOrDefault()?.SharedStringTable?
+                .Elements<SharedStringItem>().Select(x => x.InnerText ?? "").ToList();
+        }
+
+        /// <summary>
+        /// 与 <see cref="GetCellTextValue"/> 结果相同，但共用字符串取自已读出的列表，不为每个单元格重读整张表
+        /// </summary>
+        private static string ReadCellText(Cell cell, WorkbookPart workbookPart, IReadOnlyList<string> sharedStrings)
+        {
+            if (sharedStrings != null && cell?.DataType?.Value == CellValues.SharedString
+                && int.TryParse(cell.CellValue?.Text, out int index) && index >= 0 && index < sharedStrings.Count)
+            {
+                return sharedStrings[index];
+            }
+            return GetCellTextValue(cell, workbookPart);
+        }
+
+        /// <summary>
+        /// 工作表的实际行号（标题行为第 1 行）。文件没有写行号、或行号没有递增时，取上一行的行号加 1，保证每一行的行号不重复
+        /// </summary>
+        private static int GetSheetRowNumber(Row row, int previous)
+        {
+            const int maxSheetRow = 1048576;
+            var number = row.RowIndex;
+            return number != null && number.HasValue && number.Value > previous && number.Value <= maxSheetRow ? (int)number.Value : previous + 1;
+        }
+
+        /// <summary>
         /// 读取导入单元格的文本值。仅当列是 Date／DateTime、单元格是数值型且套用了日期格式时，
         /// 把 Excel 日期序列值转换为 yyyy-MM-dd HH:mm:ss（invariant）；其余情况与 <see cref="GetCellTextValue"/> 相同。
         /// </summary>
-        private static string GetImportCellValue(Cell cell, WorkbookPart workbookPart, ExcelPropety property)
+        private static string GetImportCellValue(Cell cell, WorkbookPart workbookPart, IReadOnlyList<string> sharedStrings, ExcelPropety property)
         {
-            string value = GetCellTextValue(cell, workbookPart);
+            string value = ReadCellText(cell, workbookPart, sharedStrings);
             if (cell == null || property == null) return value;
             if (property.DataType != ColumnDataType.Date && property.DataType != ColumnDataType.DateTime) return value;
 
@@ -532,13 +567,13 @@ namespace WalkingTec.Mvvm.Core
             return map;
         }
 
-        private bool IsEmptyRowOpenXml(Dictionary<int, Cell> cells, int colCount, WorkbookPart workbookPart = null)
+        private static bool IsEmptyRowOpenXml(Dictionary<int, Cell> cells, int colCount, WorkbookPart workbookPart, IReadOnlyList<string> sharedStrings)
         {
             if (cells == null || cells.Count == 0) return true;
             for (int i = 0; i < colCount; i++)
             {
                 if (!cells.TryGetValue(i, out Cell cell)) continue;
-                string val = GetCellTextValue(cell, workbookPart);
+                string val = ReadCellText(cell, workbookPart, sharedStrings);
                 if (!string.IsNullOrEmpty(val?.Trim())) return false;
             }
             return true;
@@ -559,7 +594,8 @@ namespace WalkingTec.Mvvm.Core
             //循环Excel中的数据
             foreach (var item in TemplateData)
             {
-                int rowIndex = 2;
+                // 子类覆写 SetTemplateData 而没有设置 ExcelIndex 时沿用原本的第 2 行：0 代表整个文件的错误
+                int rowIndex = item.ExcelIndex > 0 ? (int)item.ExcelIndex : 2;
                 bool isMainData = false;
 
                 //主表信息

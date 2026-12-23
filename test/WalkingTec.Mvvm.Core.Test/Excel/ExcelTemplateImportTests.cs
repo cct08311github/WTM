@@ -535,7 +535,7 @@ namespace WalkingTec.Mvvm.Core.Test.Excel
         }
 
         [TestMethod]
-        public void Import_StopsAtFirstEmptyRow()
+        public void Import_SkipsEmptyRow()
         {
             var wtm = NewWtm(Guid.NewGuid().ToString());
             var template = new SchoolImportVM().GenerateTemplate(out _);
@@ -547,7 +547,7 @@ namespace WalkingTec.Mvvm.Core.Test.Excel
 
             vm.SetEntityList();
 
-            Assert.AreEqual(1, vm.EntityList.Count);
+            CollectionAssert.AreEqual(new[] { "401", "402" }, vm.EntityList.Select(x => x.SchoolCode).ToList());
         }
 
         // Regression for #86: Excel omits blank cells, the import used to read cells by list position.
@@ -613,7 +613,7 @@ namespace WalkingTec.Mvvm.Core.Test.Excel
         }
 
         [TestMethod]
-        public void Import_RowWithOnlyBlankCells_IsTreatedAsEmptyAndStopsImport()
+        public void Import_RowWithOnlyBlankCells_IsTreatedAsEmptyAndSkipped()
         {
             var wtm = NewWtm(Guid.NewGuid().ToString());
             var template = new MajorImportVM().GenerateTemplate(out _);
@@ -627,7 +627,7 @@ namespace WalkingTec.Mvvm.Core.Test.Excel
             vm.SetEntityList();
 
             Assert.AreEqual(0, vm.ErrorListVM.EntityList.Count, string.Join("; ", vm.ErrorListVM.EntityList.Select(x => x.Message)));
-            Assert.AreEqual(1, vm.EntityList.Count);
+            CollectionAssert.AreEqual(new[] { "301", "302" }, vm.EntityList.Select(x => x.MajorCode).ToList());
         }
 
         [TestMethod]
