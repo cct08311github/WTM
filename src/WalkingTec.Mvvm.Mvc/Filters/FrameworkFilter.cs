@@ -24,6 +24,9 @@ namespace WalkingTec.Mvvm.Mvc.Filters
 {
     public class FrameworkFilter : ActionFilterAttribute
     {
+        // the first collection row in a key: "Entity.Majors[1].Name" gives "Entity.Majors[1]" and "Entity.Majors"
+        private static readonly Regex CollectionRow = new Regex(@"^((.*?)\[[^\]]*\])", RegexOptions.Compiled);
+
         public override void OnActionExecuting(ActionExecutingContext context)
         {
             var ctrl = context.Controller as IBaseController;
@@ -101,7 +104,8 @@ namespace WalkingTec.Mvvm.Mvc.Filters
                                 foreach (var field in obj.ProNames)
                                 {
 
-                                    model.FC.Add(field, "");
+                                    // the id of a collection row is recorded with its value, so that the row is found when the fields to update are chosen
+                                    model.FC.Add(field, obj.RowIds.TryGetValue(field, out var rowId) ? rowId : "");
                                 }
                             }
                             catch { }
@@ -168,18 +172,21 @@ namespace WalkingTec.Mvvm.Mvc.Filters
                     var invalid = ctrl.ModelState.Where(x => x.Value.ValidationState == Microsoft.AspNetCore.Mvc.ModelBinding.ModelValidationState.Invalid).Select(x => x.Key).ToList();
                     if ((ctrl as ControllerBase).Request.Method.ToLower() == "put" || validpostonly != null)
                     {
+                        // every key the request carried, and the rows ("Entity.Majors[1]") it said something about
+                        var posted = new HashSet<string>(model.FC.Keys, StringComparer.OrdinalIgnoreCase);
+                        var postedRows = new HashSet<string>(posted.Select(x => CollectionRow.Match(x)).Where(x => x.Success).Select(x => x.Groups[1].Value), StringComparer.OrdinalIgnoreCase);
                         foreach (var v in invalid)
                         {
                             if (v?.StartsWith($"{model.GetParentStr()}Entity.") == true)
                             {
-                                Regex r = new Regex("(.*?)\\[.*?\\](.*?$)");
-                                var m = r.Match(v);
+                                // a row is judged by its own fields; one the request said nothing about is written with the fields of the first row (#564)
+                                var m = CollectionRow.Match(v);
                                 var check = v;
-                                if (m.Success)
+                                if (m.Success && postedRows.Contains(m.Groups[1].Value) == false)
                                 {
-                                    check = m.Groups[1] + "[0]" + m.Groups[2];
+                                    check = m.Groups[2] + "[0]" + v.Substring(m.Length);
                                 }
-                                if (model.FC.Keys.Any(x => x.ToLower() == check.ToLower()) == false)
+                                if (posted.Contains(check) == false)
                                 {
                                     ctrl.ModelState.Remove(v);
                                 }

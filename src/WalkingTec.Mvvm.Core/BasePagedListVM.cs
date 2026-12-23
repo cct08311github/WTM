@@ -1335,7 +1335,7 @@ namespace WalkingTec.Mvvm.Core
         /// (<see cref="BaseVM.UploadedFileRefs"/>) or allowed by the <see cref="IFileLinkPolicy"/>, as for <see cref="BaseCRUDVM{TModel}"/>. A refusal adds a generic
         /// model error to the property and returns false; nothing is written then. Members marked <see cref="CanNotEditAttribute"/> are not written for a stored row.
         /// </summary>
-        private bool CheckFileLinksOfList(IEnumerable<TopBasePoco> stored, IEnumerable<TopBasePoco> toadd, List<string> setnames, bool updateAllFields)
+        private bool CheckFileLinksOfList(IEnumerable<TopBasePoco> stored, IEnumerable<TopBasePoco> toadd, IReadOnlyList<ISet<string>> rowFields, bool updateAllFields)
         {
             if (Wtm == null || EntityList == null)
             {
@@ -1369,7 +1369,7 @@ namespace WalkingTec.Mvvm.Core
                     storedById.TryGetValue(row.GetID().ToString(), out var before);
                     foreach (var key in keys)
                     {
-                        if (isNew == false && (key.GetCustomAttribute<CanNotEditAttribute>() != null || (updateAllFields == false && setnames.Contains(key.Name) == false)))
+                        if (isNew == false && (key.GetCustomAttribute<CanNotEditAttribute>() != null || (updateAllFields == false && rowFields[index].Contains(key.Name) == false)))
                         {
                             continue;
                         }
@@ -1449,26 +1449,19 @@ namespace WalkingTec.Mvvm.Core
                 IEnumerable<TopBasePoco> toadd = null;
                 IEnumerable<TopBasePoco> toremove = null;
                 Utils.CheckDifference(data, EntityList, out toremove, out toadd);
-                //设定子表应该更新的字段
-                List<string> setnames = new List<string>();
-                foreach (var field in FC.Keys)
-                {
-                    if (field.StartsWith("EntityList[0]."))
-                    {
-                        string name = field.Replace("EntityList[0].", "");
-                        setnames.Add(name);
-                    }
-                }
+                //设定每一行应该更新的字段：各行只更新自己提交的字段（#564）
+                var rowFields = PostedRowFields.For(FC, "EntityList", EntityList, StringComparer.Ordinal);
 
                 // a file that a row newly refers to needs the same proof as a saved form; nothing is written when one is refused
-                if (CheckFileLinksOfList(data, toadd, setnames, updateAllFields) == false)
+                if (CheckFileLinksOfList(data, toadd, rowFields, updateAllFields) == false)
                 {
                     return;
                 }
 
                 //前台传过来的数据
-                foreach (var newitem in EntityList)
+                for (var rowNumber = 0; rowNumber < EntityList.Count; rowNumber++)
                 {
+                    var newitem = EntityList[rowNumber];
                     //数据库中的数据
                     foreach (var item in data)
                     {
@@ -1479,7 +1472,7 @@ namespace WalkingTec.Mvvm.Core
                             var newitemType = item.GetType();
                             foreach (var itempro in itemPros)
                             {
-                                if (!itempro.PropertyType.IsSubclassOf(typeof(TopBasePoco)) && (updateAllFields == true || setnames.Contains(itempro.Name)))
+                                if (!itempro.PropertyType.IsSubclassOf(typeof(TopBasePoco)) && (updateAllFields == true || rowFields[rowNumber].Contains(itempro.Name)))
                                 {
                                     var notmapped = itempro.GetCustomAttribute<NotMappedAttribute>();
                                     var cannotedit = itempro.GetCustomAttribute<CanNotEditAttribute>();

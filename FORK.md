@@ -223,6 +223,7 @@ git merge --no-ff upstream/dotnet10
 | `src/WalkingTec.Mvvm.Core/BasePagedListVM.cs`、`demo/WalkingTec.Mvvm.Vue3Demo/Areas/_Admin/ViewModels/FrameworkGroupVMs/FrameworkGroupListVM.cs`、`test/WalkingTec.Mvvm.Core.Test/Excel/ExcelExportAfterDoSearcherTests.cs`（新增） | `GenerateExcel` 在寫出檔案前對要匯出的列執行 `AfterDoSearcher()`；新增 `protected virtual bool RunAfterDoSearcherOnExport`（預設 true，可關閉）；demo 的 `FrameworkGroupListVM` 設為 false | #437，第 38 節 |
 | `src/WalkingTec.Mvvm.Core/Extensions/DCExtension.cs`、`ConfigOptions/DataPrivilegeOptions.cs`、`test/WalkingTec.Mvvm.Core.Test/VM/DataPrivilegeBatchQueryTest.cs` | `DPWhere` 作用在投影後的檢視型別（`X_View : X`）時也套用數據權限：沿基類解析表名與外鍵；新增設定 `DataPrivilegeOptions:ResolveProjectedTypes`（預設 true）、`DataPrivilegeOptions:UnresolvedTypeMode`（`Legacy`／`Audit`／`Enforce`，預設 `Audit`） | 第 39 節 |
 | `src/WalkingTec.Mvvm.Core/BaseCRUDVM.cs`、`BaseBatchVM.cs`、`BaseImportVM.cs`、`BasePagedListVM.cs`、`BaseVM.cs`、`Support/GenericEditGuard.cs`（新增）、`Support/CanNotEditGuard.cs`、`Support/ModelPropertyUpdateRules.cs`、`ConfigOptions/GenericEditOptions.cs`（新增）、`ConfigOptions/Configs.cs`、`test/WalkingTec.Mvvm.Core.Test/GenericEditProtectedMembersTest.cs`（新增）、`test/WalkingTec.Mvvm.Admin.Test/FrameworkUserProtectedMembersEditTest.cs`（新增） | 通用編輯路徑（表單編輯、批次編輯、匯入、列表編輯）不再從請求資料寫入由框架管理的成員（租戶代碼、有效旗標、建立時間與建立者）；列表編輯以目前租戶讀取已儲存的列；新增 `GenericEditOptions` 設定（見第 40 節） | 第 40 節 |
+| `src/WalkingTec.Mvvm.Core/BaseCRUDVM.cs`、`BasePagedListVM.cs`、`Json/BodyConverter.cs`、`Support/PostedRowFields.cs`（新增）、`src/WalkingTec.Mvvm.Mvc/Filters/FrameworkFilter.cs`、`test/WalkingTec.Mvvm.Core.Test/PerRowEditFieldsTest.cs`（新增） | 子表與表格編輯逐列判斷要更新的欄位；JSON 陣列記錄每個物件的欄位與 `ID`；驗證錯誤依該列自己的欄位決定是否保留 | #564，第 42 節 |
 | Dependabot 的依賴升級 | 各 csproj／`package-lock.json` 的版本號 | 見各 `dependencies` PR |
 
 fork 自己新增的檔案（上游沒有，不會衝突）：`FORK.md`、`fork.props`、`CHANGELOG.fork.md`、`.github/workflows/*`、`.github/dependabot.yml`、`src/WalkingTec.Mvvm.Mvc/Helper/{WtmEnvironmentHelper（含 Oracle `Version` 檢查）,WtmCorsHelper,WorkflowApiSecurity（含 `WorkflowApiDisabledConvention`、`WorkflowApiStubRemovalConvention`）}.cs`、`src/WalkingTec.Mvvm.Mvc/_WorkflowApiDisabledController.cs`（`EnableWorkflow=false` 時 `/_WorkflowApi/*` 的 404 stub，#210）、`src/WalkingTec.Mvvm.Core/WorkFlow/WorkflowLookup.cs`、`src/WalkingTec.Mvvm.Core/Support/{JsStringEncoder,HtmlAttributeEncoder,GenericEndpointGuard,UploadFileRule}.cs`、`src/WalkingTec.Mvvm.Core/ConfigOptions/GenericEndpointOptions.cs`、`docs/security/generic-endpoint-authz.md`、`test/WalkingTec.Mvvm.LayUI.E2EHost/Controllers/ReportController.cs`（授權測試用頁面）、`src/WalkingTec.Mvvm.Core/Support/FileHandlers/FileNameSanitizer.cs`、`src/WalkingTec.Mvvm.Core/ConfigOptions/WorkflowOption.cs`、`test/WalkingTec.Mvvm.Core.Test/` 下 fork 新增的測試（`TagHelpers/LayUI/**`、`Excel/**`、`*Test.cs`）、`test/WalkingTec.Mvvm.Admin.Test/WorkflowLookupTest.cs`、`test/WalkingTec.Mvvm.LayUI.E2EHost/`（E2E 測試用的 LayUI 網站，#270）、`test/WalkingTec.Mvvm.E2E/`（Playwright E2E 測試，#270、#272）、`test/WalkingTec.Mvvm.E2E.Instrumentation/`（E2E 的路由覆蓋與 hosting startup，#272）。
@@ -1402,3 +1403,39 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **維護者決定**：2026-12-23 於 #563 選擇「略過空白列、照常匯入」，不另設恢復舊行為的開關（與 #397 一致），列號與空格的判斷一併修正。
 
 **測試**：Core.Test 的 `ExcelImportBlankRowTests`：空白列（沒有儲存格、空字串、空格、共用字串空格、連續 12 列、結尾 5,000 列、只有空白列）、主子表範本在空白列後的子表列、空白列與缺列之後的錯誤列號與錯誤檔、沒有列號、列號沒有遞增或超出上限、兩種欄位轉換錯誤、覆寫 `SetTemplateData`、多列對應同一筆的列號；空白列後的存檔與錯誤案例同步與非同步各一輪。`ExcelTemplateImportTests` 中原本要求「遇空白列就停」的兩個案例改為要求略過。
+
+## 42. 子表與表格編輯，每列只更新自己送出的欄位（#564，行為變更）
+
+**範圍**：只更新送出欄位的兩條路徑：表單帶來的子表資料列（`BaseCRUDVM.DoEdit`／`DoEditAsync`，`updateAllFields = false`）與表格編輯（`BasePagedListVM.UpdateEntityList(false)`），以及提供欄位名稱的 JSON 解析與驗證錯誤的篩選。不變：`updateAllFields = true`、主實體的欄位、子表列的新增與刪除、`[CanNotEdit]`／`[NotMapped]` 與框架管理成員（第 37、40 節）、更新時間與更新者。
+
+**原本的行為**：框架只收集第一列（`[0]`）送出的欄位名稱，套用到所有列。只有後面的列送出的欄位不會更新；只有第一列送出的欄位，在其他列會被寫成空值。兩種情況都沒有提示。JSON 請求只記錄陣列第一個物件的欄位，所以結果相同。
+
+**變更**：
+
+| 項目 | 行為 |
+|---|---|
+| 要更新的欄位 | 每一列只更新自己送出的欄位。兩條路徑共用 `PostedRowFields.For`（internal） |
+| 列的對應 | 先以送出的 `ID` 對應，沒有 `ID` 值或對不到時用順序。伺服器端程式在存檔前重排或移除列，不會對錯列 |
+| 請求沒有描述的列 | 沿用第一列的欄位，與原本相同（例如程式碼只設定 `FC["Entity.Majors[0].MajorCode"]`） |
+| JSON 請求 | `BodyConverter` 記錄陣列中每個物件的欄位與實際序號（`Entity.Majors[1].MajorCode`），`null` 也計入序號；`PostedBody` 新增 `RowIds`，`FC` 中陣列物件的 `ID` 帶有送出的值（原本是空字串）。物件內的巢狀物件仍不展開 |
+| 驗證錯誤 | `PUT` 與 `[ValidateFormItemOnly]` 的動作只保留送出欄位的錯誤；現在依該列自己的欄位判斷，請求沒有描述的列才依第一列。這與實際寫入的欄位一致 |
+| 檔案參考檢查 | 表格編輯新掛上的檔案（第 36 節）使用與寫入相同的逐列欄位 |
+| 欄位名稱的大小寫 | 不變：子表不分大小寫，表格編輯區分大小寫 |
+| 設定與 API | 無新設定；公開的新增成員只有 `PostedBody.RowIds` |
+
+**為什麼必要**：修改無聲遺漏，或已存的值被清空。常見的情況是 JSON 請求把欄位較少的新增列排在第一筆。
+
+**考慮過的替代方案**：(1) 合併所有列的欄位（上游的做法）：某列沒有送出的欄位仍會被寫成空值。(2) 純逐列、不沿用第一列：只設定 `[0]` 欄位的既有程式會停止更新。
+
+**影響與遷移**：各列送出的欄位都相同時，結果不變。需要檢查的情況：
+- 依賴「沒有送出的欄位會被清空」的用戶端，請明確送出該欄位與空值。
+- 不經過 `ff.PostForm` 的原生 HTML 表單，未勾選的 checkbox 不會送出，該列保持原值；請另外送出 `false`（例如同名的隱藏欄位）。
+- 後面的列帶有不合法的值而第一列沒有送出該欄位時，原本的驗證錯誤會被略過，現在會回報。
+
+**LayUI 影響**：`BasePagedListVM` 是受保護路徑（第 3 節），只改 `UpdateEntityList` 與它的檔案檢查；TagHelper、`framework_layui.js` 與檢視沒有變更。可編輯表格的各列由同一組欄位定義產生，未勾選的 checkbox 也會由表單腳本送出 `false`，因此各列的欄位相同，結果不變。
+
+**回滾**：還原該次提交即可，不涉及資料格式。
+
+**維護者決定**：2026-12-23 於 #564 選擇逐列判斷並沿用第一列作為後備，不另設恢復舊行為的開關，表格編輯一併修正。
+
+**測試**：Core.Test 的 `PerRowEditFieldsTest`：子表（多送、少送欄位的同步與非同步，新增列排第一、只設定 `[0]`、重排、移除、大小寫、受保護成員、`updateAllFields = true`）、表格編輯（逐列、只設定 `[0]`、只有後面的列帶檔案欄位）、`BodyConverter`（多個物件、`null`、巢狀、空陣列、純值陣列、1,000 列）、`FrameworkFilter`（保留與移除驗證錯誤、JSON 到存檔的完整流程）。既有的 `One2ManyDoEditFields`（4 個測試類別，只設定 `[0]`）沒有修改。
