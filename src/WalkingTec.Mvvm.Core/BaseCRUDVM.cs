@@ -959,22 +959,14 @@ namespace WalkingTec.Mvvm.Core
                             IEnumerable<TopBasePoco> toadd = null;
                             IEnumerable<TopBasePoco> toremove = null;
                             Utils.CheckDifference(data, list, out toremove, out toadd);
-                            //设定子表应该更新的字段
-                            List<string> setnames = new List<string>();
-                            foreach (var field in FC.Keys)
-                            {
-                                var f = field.ToLower();
-
-                                if (f.StartsWith($"{this.GetParentStr().ToLower()}entity." + pro.Name.ToLower() + "[0]."))
-                                {
-                                    string name = f.Replace($"{this.GetParentStr().ToLower()}entity." + pro.Name.ToLower() + "[0].", "");
-                                    setnames.Add(name);
-                                }
-                            }
+                            //设定子表每一行应该更新的字段：各行只更新自己提交的字段（#564）
+                            var rows = list.ToList();
+                            var rowFields = PostedRowFields.For(FC, $"{this.GetParentStr()}Entity.{pro.Name}", rows, StringComparer.OrdinalIgnoreCase);
 
                             //前台传过来的数据
-                            foreach (var newitem in list)
+                            for (var rowNumber = 0; rowNumber < rows.Count; rowNumber++)
                             {
+                                var newitem = rows[rowNumber];
                                 //数据库中的数据
                                 foreach (var item in data)
                                 {
@@ -985,7 +977,7 @@ namespace WalkingTec.Mvvm.Core
                                         var newitemType = item.GetType();
                                         foreach (var itempro in itemPros)
                                         {
-                                            if (!itempro.PropertyType.IsSubclassOf(typeof(TopBasePoco)) && (updateAllFields == true || setnames.Contains(itempro.Name.ToLower())))
+                                            if (!itempro.PropertyType.IsSubclassOf(typeof(TopBasePoco)) && (updateAllFields == true || rowFields[rowNumber].Contains(itempro.Name)))
                                             {
                                                 var notmapped = itempro.GetCustomAttribute<NotMappedAttribute>();
                                                 var cannotedit = itempro.GetCustomAttribute<CanNotEditAttribute>();
