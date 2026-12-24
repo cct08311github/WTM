@@ -205,7 +205,7 @@ git merge --no-ff upstream/dotnet10
 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`、`Filters/PrivilegeFilter.cs`（註解）、`Helper/FrameworkServiceExtension.cs` | `Upload*`、`GetFile`、`ViewFile`、`GetFileName` 依第 28 節檢查並決定連線；`IFileAccessPolicy` 預設註冊與啟動記錄 | 第 28 節 |
 | `src/WalkingTec.Mvvm.TagHelpers.LayUI/Common/LayuiUIService.cs`、`ImageTagHelper.cs`、`Abstraction/BaseElementTag.cs`、`Form/{Upload,MultiUpload,Display,RichText}*.cs` | 檔案連結與上傳連結帶參考 | 第 28 節 |
 | `test/WalkingTec.Mvvm.Test.Mock/MockWtmContext.cs` | 選用參數 `loggerFactory`、`configs`、`fileAccessPolicy`；預設空的 `Request.Query` | 第 28 節 |
-| 圖片解碼限制 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`（`UploadImage`、`GetFile`）、`Helper/ImageDecodeGuard.cs`（新增）、`demo/WalkingTec.Mvvm.Vue3Demo/Areas/_Admin/ImageDecodeGuard.cs`、`Controllers/FileApiController.cs`（`ResizeImage`） | 縮略圖在解碼前先檢查格式、大小與尺寸，上限由 `ImageUploadLimits` 設定；規則移到框架，demo 保留原有的型別與方法 | 第 30 節 |
+| 圖片解碼限制 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`（`UploadImage`、`GetFile`）、`Helper/ImageDecodeGuard.cs`（新增）、`demo/WalkingTec.Mvvm.Vue3Demo/Areas/_Admin/ImageDecodeGuard.cs`、`Controllers/FileApiController.cs`（`ResizeImage`） | 縮略圖在解碼前先檢查格式、大小與尺寸，上限由 `ImageUploadLimits` 設定；規則移到框架，demo 保留原有的型別與方法 | 第 30、44 節 |
 | `src/WalkingTec.Mvvm.Core/Json/FileAttachmentOutputExclusion.cs`（新增）、`src/WalkingTec.Mvvm.Mvc/Helper/MvcOptionExtension.cs` | `UseWtmJsonOptions` 在輸出時排除 `FileAttachment` 的儲存細節（`Path`、`ExtraInfo`、`SaveMode`、`HandlerInfo`、`FileData`），輸入與伺服器端程式不受影響 | 第 31 節 |
 | `src/WalkingTec.Mvvm.Mvc/CodeGenVM.cs`、`CodeGenListVM.cs` | `MainDir` 在沒有（或不含 `bin/Debug`、`bin/Release` 的）`EntryDir` 時維持未設定，不再丟 `ArgumentOutOfRangeException`；`MainNS` 在沒有 `MainDir` 時回傳空字串，不再丟 `NullReferenceException`（model 驗證會讀取 `MainNS`）；輸出目錄改由伺服器端計算並限制在允許的根目錄內（`UseServerDirectories`、`GetInputErrors`）；`SelectedModel` 對應不到型別時，`InitVM` 與其餘各處不再把 `Type.GetType` 的結果（null）直接用在 `MakeGenericType` 等處而丟 `ArgumentNullException`／`NullReferenceException`，改由 `GetInputErrors` 回報一般的驗證訊息（解析集中在 `CodeGenPathGuard.TryGetType`） | #178、#276、#353 |
 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs` | `Error()` 對沒有 `IExceptionHandlerPathFeature`、`TargetSite`（或其 `DeclaringType`）、`RemoteIpAddress` 的情況做空值檢查，不再自己拋例外（有 `TargetSite` 的例外走原來的路徑） | #292 |
@@ -257,12 +257,14 @@ fork 自己新增的檔案（上游沒有，不會衝突）：`FORK.md`、`fork.
 
 ### Elsa 2 帶入的 transitive 依賴（#77）
 
-- **套件**：`MailKit`／`MimeKit` 3.6.0（來自 `Elsa.Activities.Email`）、`AutoMapper` 12.0.0（來自 `Elsa.Core`），都有已知弱點，而且要升到新的 major 版本才能修補
-- **不升級的原因**：Elsa 2.17 是用上述舊的 major 版本編譯的，強制覆蓋成新版很可能在執行時出現 `MissingMethodException`；升級到 Elsa 3 屬於 breaking change，會影響使用工作流程功能的下游
+- **套件**：`AutoMapper` 12.0.0（來自 `Elsa.Core`），已知弱點 GHSA-rvv3-g6hj-g44x、GHSA-6vhm-j9h7-f9gh、GHSA-gpwp-5797-mjff
+- **不升級的原因**：修正版本改為 RPL-1.5／商業授權；直接覆蓋版本也不可行，第一次解析工作流程的 mapper 時就會失敗。升級到 Elsa 3 屬於 breaking change，會影響使用工作流程功能的下游
 - **風險有限的前提**：
-  - WTM 自己的程式碼沒有直接使用這些套件
+  - WTM 自己的程式碼沒有直接使用這個套件
+  - Elsa 2.17 自己的對應設定不符合公告的影響條件
   - 工作流程功能要明確啟用（`EnableWorkflow`）才會用到
-- **下游建議**：沒有用到工作流程功能的應用，維持不啟用；有用到的應用，不要讓不受信任的輸入進入工作流程的 Email 活動
+- **下游建議**：沒有用到工作流程功能的應用，維持不啟用
+- **已移出本清單**：`MailKit`／`MimeKit`（來自 `Elsa.Activities.Email`）自 10.0.0.24 起固定為 4.18.2，與 Elsa 2.17 相容；5.x 不相容（第 44 節）
 - **重新評估的時機**（符合任一項就重新開 Issue 評估）：
   - 下游需要依賴 Elsa 的工作流程功能
   - 出現可以直接影響 WTM 用法的新弱點
@@ -1010,7 +1012,7 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 
 | 項目 | 行為 |
 |---|---|
-| 檢查順序 | 先把內容讀進記憶體（上限 `MaxBytes`），只讀檔頭（`Image.Identify`）檢查格式與尺寸，通過才解碼；解析器只註冊 JPEG／PNG／GIF／BMP／WebP，其他格式（TIFF 等）不會被解析；多影格圖片只解第一格 |
+| 檢查順序 | 先把內容讀進記憶體（上限 `MaxBytes`），只讀檔頭（`Image.Identify`）檢查格式與尺寸，通過才解碼；解析器只註冊 JPEG／PNG／GIF／WebP（BMP 自第 44 節起移除），其他格式（BMP、TIFF 等）不會被解析；多影格圖片只解第一格 |
 | `UploadImage` | 只有帶 `width`／`height` 時才檢查與解碼（不帶時等同 `Upload`）。不通過（超出限制、格式不允許、無法解析、尺寸超過上限或不是正數）時不儲存，回應與原有的「讀不到圖片」相同（`Code` 404、`Data` 為空的 `Id`／`Name`），記錄 Warning（固定原因，不含檔案內容） |
 | `GetFile` | 只有帶 `width`／`height` 時才讀取圖片內容；不帶時輸出儲存的位元組。不通過時輸出原檔（記錄 Warning），不再有例外 |
 | 設定 | 配置節 `ImageUploadLimits`：`MaxBytes`（10485760）、`MaxWidth`（8192）、`MaxHeight`（8192）、`MaxPixels`（25000000）、`MaxFrames`（1）、`MaxResizeWidth`（4096）、`MaxResizeHeight`（4096）；缺省、0 或負數取預設值。與 demo 的 `/api/_file/*` 共用同一組鍵 |
@@ -1101,7 +1103,7 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **B. UEditor 的 base64 分支只接受圖片（預設生效，與白名單是否設定無關）**
 
 - **塗鴉實際送出的格式**（讀 `layuiadmin/ueditor/dialogs/scrawl/scrawl.js`）：`canvas.toDataURL("image/png").substring(22)`，也就是 PNG 的 base64 文字（不含 `data:image/png;base64,` 前綴），以 `application/x-www-form-urlencoded` 放在欄位 `FileID`（`scrawlFieldName`）。所以正常的塗鴉一律是 PNG；加入背景圖片也一樣，因為都經過畫布輸出
-- **變更**：內容須通過 `ImageDecodeGuard` 的標頭檢查（JPEG、PNG、GIF、BMP、WebP）並受 `ImageUploadLimits`（`MaxBytes`、`MaxWidth`、`MaxHeight`、`MaxPixels`）限制，才會儲存；文字長度超過上限推算的大小時，不解碼就拒絕。儲存的檔名為 `SCRAWL_<時間>.<副檔名>`，副檔名依實際偵測到的格式（`png`、`jpg`、`gif`、`bmp`、`webp`），不再固定為 `.jpg`。不是有效的 base64、不是允許的圖片、或超出限制時，回應上傳失敗（格式見上表的 `UploadForLayUIUEditor`），不儲存，也不丟出未處理的例外；記錄 Warning（固定原因，如 `Invalid base64`、`Unsupported image format`，不含內容）
+- **變更**：內容須通過 `ImageDecodeGuard` 的標頭檢查（JPEG、PNG、GIF、WebP；BMP 自第 44 節起不接受）並受 `ImageUploadLimits`（`MaxBytes`、`MaxWidth`、`MaxHeight`、`MaxPixels`）限制，才會儲存；文字長度超過上限推算的大小時，不解碼就拒絕。儲存的檔名為 `SCRAWL_<時間>.<副檔名>`，副檔名依實際偵測到的格式（`png`、`jpg`、`gif`、`webp`），不再固定為 `.jpg`。不是有效的 base64、不是允許的圖片、或超出限制時，回應上傳失敗（格式見上表的 `UploadForLayUIUEditor`），不儲存，也不丟出未處理的例外；記錄 Warning（固定原因，如 `Invalid base64`、`Unsupported image format`，不含內容）
 - **行為變更**：原本任何 base64 內容都以 `.jpg` 儲存。現在非圖片（例如 HTML、文件）會被拒絕；PNG 塗鴉以 `.png` 儲存（原本是 `.jpg`）。沒有開關
 - 回應的成功格式不變
 
@@ -1465,3 +1467,52 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **回滾**：還原該次提交即可。
 
 **測試**：Core.Test 的 `PerRowEditFieldsTest`：非物件的本體、不合法的 JSON，以及經過 `FrameworkFilter` 時 `FC` 只含查詢字串的欄位。物件本體的既有測試沒有修改。
+
+## 44. 依賴版本固定與圖片解碼格式調整（#571，行為變更）
+
+**範圍**：`WalkingTec.Mvvm.Core`、`WalkingTec.Mvvm.Mvc` 的直接參考版本，以及 `ImageDecodeGuard`（第 30 節）與 `DataContext.Run` 的連線開啟判斷。`Admin.Test` 改用 ASP.NET Core 的 framework reference（只影響測試專案）。
+
+**依賴版本**：
+
+| 套件 | 原本 | 固定為 | 帶入來源 | 加在 |
+|---|---|---|---|---|
+| `MailKit`／`MimeKit` | 3.6.0 | 4.18.2 | `Elsa.Activities.Email` | Mvc |
+| `MySqlConnector` | 2.4.0 | 2.6.2 | `Pomelo.EntityFrameworkCore.MySql` | Core |
+| `Microsoft.AspNetCore.Mvc.NewtonsoftJson` | 10.0.1 | 10.0.16 | `Elsa.Server.Api` | Mvc |
+| `Microsoft.Bcl.Cryptography` | 10.0.2 | 10.0.16 | `Microsoft.IdentityModel.Tokens` | Mvc |
+
+**圖片解碼**：
+
+| 項目 | 行為 |
+|---|---|
+| 允許的格式 | JPEG、PNG、GIF、WebP。不再解碼 BMP |
+| BMP | 帶尺寸的 `UploadImage`（含 LayUI 上傳控件的 `ThumbWidth`／`ThumbHeight`）與範本檔案 API 的縮圖上傳拒絕且不儲存；帶尺寸的 `GetFile` 輸出原檔；UEditor base64 上傳拒絕。不經解碼的上傳與讀取不變 |
+| PNG、WebP | 解碼結果與縮圖不帶 EXIF、XMP、ICC 色彩描述檔與文字欄位（解碼器讀的是只由像素所需區塊（PNG 另保留 `gAMA`、`cICP`、`pHYs`）重新組成的副本，解碼後再清除一次；原始內容不變）。未知的區塊略過。WebP 的區塊順序、數量或標頭長度不符格式規格時拒絕。PNG 檢查的是：`IHDR` 在最前面且只出現一次、檔頭長度正確、區塊名稱由字母組成且長度不超出檔案、有影像資料；只取第一段連續的 `IDAT`，其後的內容不讀取，其他區塊的順序與數量不檢查。PNG 影像資料區塊的檢查碼（CRC）在解碼前核對，影像資料再由像素重新產生：依檔頭的尺寸、位元深度、色彩類型與交錯方式，取剛好所有列的資料重新壓縮為一個 `IDAT`，其後的內容不保留 |
+| PNG 影像資料不完整 | 影像資料不足所有列或 zlib 標頭不合法時不解碼；壓縮資料剛好在最後一列之後結束時，會核對其 zlib 檢查碼，不符也不解碼（原本資料不足時會得到部分空白的圖片，zlib 檢查碼不核對）。`Validate`／`TryDecodeBase64` 只檢查檔頭與區塊，不讀像素，因此仍會通過 |
+| PNG 的順序與成本 | 尺寸上限先依檔頭判斷，通過才讀像素。重建時只逐段處理，不在記憶體保留未壓縮的像素；縮圖因此多出一次解壓縮與快速壓縮的時間，並多用到檔案內容與重新壓縮後影像資料的暫存副本 |
+| 動畫 | 動畫 WebP 的影格數仍由 `MaxFrames` 決定，每個影格都必須落在畫布內，且影格內圖片標頭的寬高須與該影格相同，否則拒絕（尺寸上限依畫布判斷）；動畫 PNG 一律只取預設影像（原本在 `MaxFrames` 較大時可能被拒絕，現在同樣取預設影像） |
+| JPEG、GIF | 不變；JPEG 縮圖保留 EXIF 方向 |
+| 格式判斷 | 由 ImageSharp 以解碼所用的同一組設定從串流內容判斷，不看檔名 |
+| 設定與 API | 無新設定；公開 API 的簽章不變 |
+
+**連線狀態**：`MySqlConnector` 2.5.0 起，網路錯誤後的連線狀態是 `Broken`（原本是 `Closed`）。`RunSQL`／`RunSP` 遇到 `Broken` 會先 `Close()` 再開啟，同一個 `DataContext` 可以照常重試。
+
+**為什麼必要**：例行檢查間接相依套件，把版本更新到目前的維護版本，並讓版本寫進 nuspec，下游還原時一併取得；解碼端只保留需要的格式與資料。
+
+**考慮過的替代方案**：(1) `MailKit` 5.x：與 Elsa 2.17 不相容。(2) 所有格式都略過中繼資料：JPEG 縮圖會失去 EXIF 方向。
+
+**影響與遷移**：
+- 需要 BMP 縮圖的應用，先轉成 PNG 或 JPEG 再上傳。
+- 直接參考上表套件較低版本的下游，還原會出現 NU1605，請移除或提高自己的參考。
+- `MimeKit` 4.x 以 `BouncyCastle.Cryptography` 取代 `Portable.BouncyCastle`；同時直接參考 `Portable.BouncyCastle` 的應用，使用 `Org.BouncyCastle` 型別時會出現編譯錯誤 `CS0433`，請移除該參考，改用 `BouncyCastle.Cryptography`。
+- MySQL／MariaDB：自行持有連線的程式，網路錯誤後狀態是 `Broken`，重用前先 `Close()` 再 `Open()`，或建立新連線。`MySqlConnector` 2.5.0／2.6.0 的其他行為變更（例如 `ResetConnectionAsync` 的例外型別、`BINARY` 欄位的型別判斷）請看該套件的發行說明。
+- PNG／WebP 帶非 sRGB 色彩描述檔（例如 Display P3、Adobe RGB）時，縮圖以 sRGB 顯示，顏色可能略有差異；原檔不變。
+- 自行保留舊版獨立 `ImageDecodeGuard.cs` 的應用（第 29、30 節），`/api/_file/*` 仍走自己的那份；請換成目前範本的版本（轉呼叫框架），本節的圖片變更才會生效。
+- 原本依 PNG／WebP 的 EXIF 方向顯示的縮圖，現在不帶方向。
+- 影像資料不完整的 PNG：帶尺寸的 `UploadImage` 拒絕且不儲存，帶尺寸的 `GetFile` 輸出原檔。
+
+**LayUI 影響**：受保護路徑的程式碼沒有修改；`/_Framework/UploadImage` 帶尺寸時不再接受 BMP（LayUI 上傳控件的副檔名清單仍含 `bmp`，不帶尺寸的上傳照常）。
+
+**回滾**：還原該 PR 即可，不涉及資料格式。
+
+**測試**：Core.Test 的 `ImageMetadataDecodeTest`、`DataContextBrokenConnectionTest`、`ElsaSmtpCompatibilityTest`（Elsa 寄信服務經 loopback 寄出一封信），以及 `ImageDecodeGuardTest`、`FrameworkImageEndpointsTest`、`UploadAllowListTest` 的 BMP 案例。

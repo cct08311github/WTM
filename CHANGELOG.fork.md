@@ -10,6 +10,12 @@ fork 的版本号为四段式：`<上游版本>.<fork 修订号>`，例如 `10.0
 * 四段式版本不会与上游在 nuget.org 上发布的三段式版本冲突，且大于对应的上游版本（`10.0.0.2` > `10.0.0`）
 * 每次发布 fork 版本时 `ForkRevision` 加 1；合并上游的版本号升级后重置为 1
 
+## 10.0.0.24(未发布)
+
+* **变更（行为变更，涉及 LayUI 图片上传的缩图）：**   框架解码图片前的检查（`ImageDecodeGuard`）允许的格式改为 JPEG、PNG、GIF、WebP，不再解码 BMP（#571）。可观察的变化：带尺寸的 `/_Framework/UploadImage`（含 LayUI 上传控件设置了 `ThumbWidth`/`ThumbHeight` 的情况）与模板文件 API 的缩略图上传拒绝 BMP、不储存；带尺寸的 `GetFile` 对 BMP 输出原文件；UEditor 的 base64 上传拒绝 BMP；`ImageDecodeGuard.TryLoad`/`Validate`/`Resize` 对 BMP 返回失败。不经解码的一般文件上传与读取不变。回滚：退回前一个 fork 版本。自行保留旧版独立 `ImageDecodeGuard.cs` 的应用，须换成目前模板的版本，`/api/_file/*` 才会套用本次变更。详见 FORK.md 第 44 节。
+* **强化：**   `ImageDecodeGuard` 对 PNG 与 WebP 的解码结果与缩略图不再带有 EXIF、XMP、ICC 色彩配置文件与文本字段（原本靠 PNG/WebP 的 EXIF 方向显示的缩略图，现在不带方向；带非 sRGB 色彩配置文件的图片，缩略图按 sRGB 显示，颜色可能略有差异）。解码器读取的是只由像素所需区块（PNG 另保留 `gAMA`、`cICP`、`pHYs`）重新组成的副本；未知的区块略过。WebP 的区块顺序、数量或标头长度不符格式规格时拒绝。PNG 检查的是：`IHDR` 在最前面且只出现一次、标头长度正确、区块名称由字母组成且长度不超出文件、有图像数据；只取第一段连续的 `IDAT`，其后的内容不读取，其他区块的顺序与数量不检查。PNG 图像数据区块的校验码（CRC）在解码前核对，再由像素重新生成一个 `IDAT`，刚好包含所有行，其后的内容不保留；图像数据不足所有行或 zlib 标头不合法的 PNG 不解码；压缩数据刚好在最后一行之后结束时，会核对其 zlib 校验码，不符也不解码（原本数据不足时会得到部分空白的图片，zlib 校验码不核对），`Validate` 只检查标头与区块、不读像素。尺寸上限先按标头判断，通过才读像素；生成大图的缩略图时会多出一次解压缩与快速压缩的时间；动画 WebP 的每一帧都必须落在画布内，且帧内图片标头的宽高须与该帧相同，否则拒绝。动画 PNG 一律只取默认图像（原本在 `MaxFrames` 较大时可能被拒绝）。原文件不变。JPEG 与 GIF 不变，JPEG 缩略图仍保留 EXIF 方向。
+* **修改（依赖版本固定，下游还原时一并取得）：**   `MailKit`/`MimeKit` 3.6.0 → 4.18.2、`Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.1 → 10.0.16、`Microsoft.Bcl.Cryptography` 10.0.2 → 10.0.16（加在 `WalkingTec.Mvvm.Mvc`）；`MySqlConnector` 2.4.0 → 2.6.2（加在 `WalkingTec.Mvvm.Core`）。下游注意：(1) 直接引用上述套件较低版本时，还原会出现 `NU1605`，请移除或提高自己的引用；(2) `MimeKit` 4.x 以 `BouncyCastle.Cryptography` 取代 `Portable.BouncyCastle`，同时直接引用 `Portable.BouncyCastle` 的应用在使用 `Org.BouncyCastle` 类型时会出现编译错误 `CS0433`，请移除该引用；(3) 不要把 `MailKit`/`MimeKit` 升到 5.x，它与 Elsa 2.17 不兼容；(4) MySQL/MariaDB：`MySqlConnector` 2.5.0 起网络错误后连接状态为 `Broken`，自行持有连接的程序请先 `Close()` 再 `Open()`，或建立新连接（`RunSQL`/`RunSP` 已处理）；其他行为变更见该套件 2.5.0/2.6.0 的发布说明。回滚：退回前一个 fork 版本。
+
 ## 10.0.0.23(2026-12-24)
 
 * **修复（默认行为变更，涉及 LayUI 受保护路径）：**   导入 VM（`BaseImportVM<T, P>`，同步与异步保存）读取 Excel 时，遇到第一个空白行就停止，之后的数据全部被忽略，没有任何提示，导入仍返回成功（#563）。现在空白行只略过，后面的行照常读取与验证；没有单元格的行、单元格全是空字符串或空格的行（含以共用字符串存储的空格，原本不算空白）都算空白行。错误的行号同时改为工作表的实际行号：原本是逐行累加的计数器，文件中缺行时会偏移，`FormatData`/`FormatSingleData` 的转换错误则固定显示第 2 行；`ExcelIndex`、验证错误、重复数据的提示与错误文件都使用同一个行号。可观察的变化：空白行下方若有备注或合计，现在会被当成数据验证，通过验证就会导入；请移除，或改放其他工作表。覆写 `SetTemplateData` 且不调用基类的子类不受影响；模板格式、任一行有错就整批不保存的规则、公开与受保护的 API 都不变，没有新增设置。回滚：还原该次提交，不涉及数据格式。详见 FORK.md 第 41 节。
