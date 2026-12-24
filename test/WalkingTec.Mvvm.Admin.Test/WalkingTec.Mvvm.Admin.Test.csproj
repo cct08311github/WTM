@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- the demo web project is referenced: take ASP.NET Core from the shared framework instead of restoring packages it already provides (GHSA-rqwp-67g9-2w53) -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageReference Include="Moq" Version="4.21.0" />
     <PackageReference Include="MSTest.TestAdapter" Version="3.11.1" />
