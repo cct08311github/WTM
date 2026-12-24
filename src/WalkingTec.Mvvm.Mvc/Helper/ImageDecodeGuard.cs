@@ -71,9 +71,9 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
     /// <summary>
     /// Validates format, size and dimensions from the image header before any full decode, and makes thumbnails within <see cref="ImageDecodeLimits"/>.
     /// Allowed formats: JPEG, PNG, GIF, WebP. The decoded image of a PNG or WebP picture and a thumbnail made from it
-    /// carry no EXIF, XMP, ICC profile or text; JPEG and GIF keep theirs (a JPEG thumbnail keeps the EXIF orientation). The framework's image endpoints
-    /// (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a size) and the template file API use it; an application that decodes pictures
-    /// itself should go through it too.
+    /// carry no EXIF, XMP, ICC profile or text; those of a JPEG keep the EXIF orientation, the ICC profile and the JFIF resolution only; GIF keeps its
+    /// metadata. The framework's image endpoints (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a size) and the template file API use
+    /// it; an application that decodes pictures itself should go through it too.
     /// </summary>
     public static class ImageDecodeGuard
     {
@@ -93,9 +93,10 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
 
         /// <summary>
         /// What the decoder reads for the picture that starts at the current position of <paramref name="seekable"/>, and the options to read it with.
-        /// The format is detected by ImageSharp with the same configuration that decodes it, so the two cannot disagree. JPEG and GIF are read from
-        /// <paramref name="seekable"/> itself, which is left where it was. PNG and WebP are read from a copy that is rebuilt from the chunks of the
-        /// pixels (see <see cref="PictureChunks"/>); that of a PNG has its image data only with <paramref name="withPixels"/>, which requires that
+        /// The format is detected by ImageSharp with the same configuration that decodes it, so the two cannot disagree. GIF is read from
+        /// <paramref name="seekable"/> itself, which is left where it was. JPEG, PNG and WebP are read from a copy that is rebuilt from the parts the
+        /// picture needs (see <see cref="JpegSegments"/> and <see cref="PictureChunks"/>). With <paramref name="withPixels"/> the copy of a JPEG or PNG has
+        /// its image data and what the pixels are decoded with is checked too; this requires that
         /// <see cref="Validate(Stream, ImageDecodeLimits, out string)"/> has accepted the same bytes. Throws when the content is none of the allowed
         /// formats or its layout is not the expected one.
         /// </summary>
@@ -105,7 +106,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             var format = Image.DetectFormat(Options(limits, true), seekable);
             seekable.Position = position;
             options = Options(limits, !(format is JpegFormat || format is GifFormat));
-            if (!(format is PngFormat || format is WebpFormat))
+            if (!(format is JpegFormat || format is PngFormat || format is WebpFormat))
             {
                 return seekable;
             }
@@ -122,7 +123,9 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
                 seekable.Position = position;
                 data = copy;
             }
-            return format is PngFormat ? PictureChunks.OfPng(data, withPixels) : PictureChunks.OfWebp(data);
+            return format is JpegFormat ? JpegSegments.Of(data, withPixels)
+                : format is PngFormat ? PictureChunks.OfPng(data, withPixels)
+                : PictureChunks.OfWebp(data, withPixels ? (int)Math.Min(int.MaxValue, options.MaxFrames) : 0);
         }
 
         // a decoded PNG or WebP picture carries no metadata
@@ -191,7 +194,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
         }
 
         /// <summary>
-        /// Header-only validation (format allowlist, byte size, pixel dimensions, chunk layout); the pixels are not read. The stream must be seekable.
+        /// Header-only validation (format allowlist, byte size, pixel dimensions, layout); the pixels are not read. The stream must be seekable.
         /// </summary>
         public static bool Validate(Stream seekable, ImageDecodeLimits limits, out string error)
         {
