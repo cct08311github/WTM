@@ -7,6 +7,7 @@ using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
@@ -17,7 +18,7 @@ using WalkingTec.Mvvm.Mvc.Imaging;
 
 namespace WalkingTec.Mvvm.Core.Test
 {
-    /// <summary>Which parts of a JPEG the picture guard of the framework hands to the decoder, and the layout it requires of JPEG and lossless WebP.</summary>
+    /// <summary>Which parts of a JPEG or GIF the picture guard of the framework hands to the decoder, and the layout it requires of JPEG, GIF and lossless WebP.</summary>
     [TestClass]
     public class ImageLayoutDecodeTest
     {
@@ -105,11 +106,11 @@ namespace WalkingTec.Mvvm.Core.Test
             return Join(segments);
         }
 
-        private static byte[] DecoderBytes(byte[] picture, bool withPixels)
+        private static byte[] DecoderBytes(byte[] picture, bool withPixels, int frames = 1)
         {
             var method = typeof(ImageDecodeGuard).GetMethod("DecoderInput", BindingFlags.NonPublic | BindingFlags.Static);
             using var stream = new MemoryStream(picture);
-            using var input = (MemoryStream)method.Invoke(null, new object[] { new ImageDecodeLimits(), stream, withPixels, null });
+            using var input = (MemoryStream)method.Invoke(null, new object[] { new ImageDecodeLimits { MaxFrames = frames }, stream, withPixels, null });
             return input.ToArray();
         }
 
@@ -123,10 +124,10 @@ namespace WalkingTec.Mvvm.Core.Test
             return rv;
         }
 
-        private static void AssertKeepsItsPixels(byte[] data, string what)
+        private static void AssertKeepsItsPixels(byte[] data, string what, int frames = 1)
         {
-            using var expected = Image.Load<Rgba32>(new DecoderOptions { MaxFrames = 1 }, data);
-            Assert.IsTrue(ImageDecodeGuard.TryLoad(new MemoryStream(data), new ImageDecodeLimits(), out var image, out var error), what + ": " + error);
+            using var expected = Image.Load<Rgba32>(new DecoderOptions { MaxFrames = (uint)frames }, data);
+            Assert.IsTrue(ImageDecodeGuard.TryLoad(new MemoryStream(data), new ImageDecodeLimits { MaxFrames = frames }, out var image, out var error), what + ": " + error);
             using (image)
             using (var actual = image.CloneAs<Rgba32>())
             {
@@ -359,6 +360,122 @@ namespace WalkingTec.Mvvm.Core.Test
                 Assert.IsFalse(Decodes(sample), what + ": TryLoad");
             }
             Assert.IsFalse(Decodes(Join(segments.Where(s => s[1] != Scan))), "no scan");
+        }
+
+        // the disposal method of a frame
+        private const byte Keep = 1, Background = 2, Previous = 3;
+
+        private static byte[] Number16(int value) => new[] { (byte)value, (byte)(value >> 8) };
+
+        private static byte[] GifHeader(int width, int height)
+        {
+            // a global table of four colours
+            return Join(new[] { Encoding.ASCII.GetBytes("GIF89a"), Number16(width), Number16(height), new byte[] { 0x81, 1, 0, 0, 0, 0, 250, 40, 30, 20, 200, 90, 10, 60, 220 } });
+        }
+
+        /// <summary>A frame whose image data holds <paramref name="pixels"/> pixels, each with a code of its own.</summary>
+        private static byte[] GifFrame(int left, int top, int width, int height, int pixels, byte disposal = Keep, bool localColors = false)
+        {
+            var bits = new BitWriter();
+            for (var i = 0; i < pixels; i++)
+            {
+                if (i % 2 == 0) bits.Write(4, 3);
+                bits.Write((i + i / width) % 4, 3);
+            }
+            var codes = bits.Write(5, 3).ToArray();
+            var blocks = Enumerable.Range(0, (codes.Length + 254) / 255).Select(i => codes.AsSpan(i * 255, Math.Min(255, codes.Length - i * 255)).ToArray());
+            return Join(new[]
+            {
+                new byte[] { 0x21, 0xF9, 4, (byte)(disposal << 2), 10, 0, 0, 0, 0x2C }, Number16(left), Number16(top), Number16(width), Number16(height),
+                localColors ? new byte[] { 0x81, 9, 9, 9, 100, 0, 0, 0, 100, 0, 0, 0, 100, 2 } : new byte[] { 0, 2 },
+                Join(blocks.Select(b => b.Prepend((byte)b.Length).ToArray())), new byte[1]
+            });
+        }
+
+        private static readonly byte[] GifEnd = { 0x3B };
+
+        [TestMethod]
+        public void TheCopyOfAGif_HoldsOnlyItsFramesAndRepeatCount()
+        {
+            var header = GifHeader(8, 6);
+            var repeat = Join(new[] { new byte[] { 0x21, 0xFF, 11 }, Encoding.ASCII.GetBytes("NETSCAPE2.0"), new byte[] { 3, 1, 5, 0, 0 } });
+            var comment = new byte[] { 0x21, 0xFE, 2, 65, 66, 1, 67, 0 };
+            var text = Join(new[] { new byte[] { 0x21, 0x01, 12 }, new byte[12], new byte[] { 1, 65, 0 } });
+            var other = Join(new[] { new byte[] { 0x21, 0xFF, 11 }, Encoding.ASCII.GetBytes("ICCRGBG1012"), new byte[] { 2, 1, 2, 0 } });
+            var frames = Enumerable.Range(0, 3).Select(i => GifFrame(i, i, 4, 3, 12, localColors: i == 1)).ToArray();
+            var sample = Join(new[] { header, comment, repeat, other, frames[0], text, frames[1], comment, frames[2], GifEnd, comment });
+
+            CollectionAssert.AreEqual(Join(new[] { header, repeat, frames[0], GifEnd }), DecoderBytes(sample, true), "MaxFrames 1");
+            CollectionAssert.AreEqual(Join(new[] { header, repeat, frames[0], frames[1], frames[2], GifEnd }), DecoderBytes(sample, true, 10), "MaxFrames 10");
+            CollectionAssert.AreEqual(Join(new[] { header, repeat, GifEnd }), DecoderBytes(sample, false), "header only");
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(10)]
+        public void Gif_KeepsItsPixels(int frames)
+        {
+            foreach (var disposal in new[] { Keep, Background, Previous })
+            {
+                var parts = Enumerable.Range(0, 3).Select(i => GifFrame(i, 2 - i, 5, 4, 20, i == 0 ? Keep : disposal, i == 1)).ToArray();
+                AssertKeepsItsPixels(Join(new[] { GifHeader(8, 6), Join(parts), GifEnd }), "disposal " + disposal, frames);
+                AssertKeepsItsPixels(Join(new[] { GifHeader(8, 6), Join(parts) }), "no trailer, disposal " + disposal, frames);
+            }
+            AssertKeepsItsPixels(Join(new[] { GifHeader(8, 6), GifFrame(5, 3, 7, 9, 63), GifFrame(20, 20, 2, 2, 4), GifEnd }), "frames beyond the screen", frames);
+            AssertKeepsItsPixels(Join(new[] { GifHeader(8, 6), GifFrame(0, 0, 8, 6, 20), GifEnd }), "less image data than pixels", frames);
+            AssertKeepsItsPixels(Join(new[] { GifHeader(8, 6), GifFrame(0, 0, 8, 6, 60), GifFrame(0, 0, 8, 6, 48), GifEnd }), "more image data than pixels", frames);
+            using var image = Picture(130, 90);
+            using var second = Picture(130, 90);
+            image.Frames.AddFrame(second.Frames.RootFrame);
+            AssertKeepsItsPixels(Encoded(image, new GifEncoder()), "encoded by ImageSharp", frames);
+        }
+
+        [TestMethod]
+        public void GifFrame_StaysWithinTheLimits()
+        {
+            var limits = new ImageDecodeLimits { MaxWidth = 20, MaxHeight = 30, MaxPixels = 500 };
+            bool Passes(int width, int height, bool decode)
+            {
+                var data = Join(new[] { GifHeader(8, 6), GifFrame(0, 0, width, height, width * height), GifEnd });
+                if (!decode)
+                {
+                    return ImageDecodeGuard.Validate(new MemoryStream(data), limits, out _);
+                }
+                var rv = ImageDecodeGuard.TryLoad(new MemoryStream(data), limits, out var image, out _);
+                image?.Dispose();
+                return rv;
+            }
+            foreach (var decode in new[] { false, true })
+            {
+                Assert.IsTrue(Passes(20, 25, decode), "20x25");
+                Assert.IsTrue(Passes(16, 30, decode), "16x30");
+                Assert.IsFalse(Passes(21, 1, decode), "width");
+                Assert.IsFalse(Passes(1, 31, decode), "height");
+                Assert.IsFalse(Passes(20, 26, decode), "pixels");
+            }
+        }
+
+        [TestMethod]
+        public void Gif_HasAtMostMaxFramesFrames()
+        {
+            foreach (var disposal in new[] { Keep, Background, Previous })
+            {
+                var data = Join(new[] { GifHeader(8, 6), Join(Enumerable.Repeat(GifFrame(0, 0, 8, 6, 48, disposal), 5)), GifEnd });
+                foreach (var frames in new[] { 1, 3, 10 })
+                {
+                    Assert.IsTrue(ImageDecodeGuard.TryLoad(new MemoryStream(data), new ImageDecodeLimits { MaxFrames = frames }, out var image, out var error), error);
+                    using (image) Assert.AreEqual(Math.Min(frames, 5), image.Frames.Count, $"disposal {disposal}, MaxFrames {frames}");
+                }
+            }
+        }
+
+        [TestMethod]
+        public void GifFrameWithLessImageData_IsTheLastOne()
+        {
+            var data = Join(new[] { GifHeader(8, 6), GifFrame(0, 0, 8, 6, 48), GifFrame(0, 0, 8, 6, 20), GifFrame(0, 0, 8, 6, 48), GifEnd });
+
+            Assert.IsTrue(ImageDecodeGuard.TryLoad(new MemoryStream(data), new ImageDecodeLimits { MaxFrames = 10 }, out var image, out var error), error);
+            using (image) Assert.AreEqual(2, image.Frames.Count);
         }
 
         private sealed class BitWriter

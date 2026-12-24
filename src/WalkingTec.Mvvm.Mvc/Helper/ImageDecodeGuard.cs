@@ -71,8 +71,8 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
     /// <summary>
     /// Validates format, size and dimensions from the image header before any full decode, and makes thumbnails within <see cref="ImageDecodeLimits"/>.
     /// Allowed formats: JPEG, PNG, GIF, WebP. The decoded image of a PNG or WebP picture and a thumbnail made from it
-    /// carry no EXIF, XMP, ICC profile or text; those of a JPEG keep the EXIF orientation, the ICC profile and the JFIF resolution only; GIF keeps its
-    /// metadata. The framework's image endpoints (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a size) and the template file API use
+    /// carry no EXIF, XMP, ICC profile or text; those of a JPEG keep the EXIF orientation, the ICC profile and the JFIF resolution only; those of a GIF
+    /// carry no comments and no XMP. The framework's image endpoints (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a size) and the template file API use
     /// it; an application that decodes pictures itself should go through it too.
     /// </summary>
     public static class ImageDecodeGuard
@@ -93,23 +93,19 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
 
         /// <summary>
         /// What the decoder reads for the picture that starts at the current position of <paramref name="seekable"/>, and the options to read it with.
-        /// The format is detected by ImageSharp with the same configuration that decodes it, so the two cannot disagree. GIF is read from
-        /// <paramref name="seekable"/> itself, which is left where it was. JPEG, PNG and WebP are read from a copy that is rebuilt from the parts the
-        /// picture needs (see <see cref="JpegSegments"/> and <see cref="PictureChunks"/>). With <paramref name="withPixels"/> the copy of a JPEG or PNG has
+        /// The format is detected by ImageSharp with the same configuration that decodes it, so the two cannot disagree. The
+        /// decoder reads a copy that is rebuilt from the parts the picture needs (see <see cref="JpegSegments"/>, <see cref="GifBlocks"/> and <see cref="PictureChunks"/>);
+        /// <paramref name="seekable"/> is left where it was. With <paramref name="withPixels"/> the copy of a JPEG, PNG or GIF has
         /// its image data and what the pixels are decoded with is checked too; this requires that
         /// <see cref="Validate(Stream, ImageDecodeLimits, out string)"/> has accepted the same bytes. Throws when the content is none of the allowed
         /// formats or its layout is not the expected one.
         /// </summary>
-        private static Stream DecoderInput(ImageDecodeLimits limits, Stream seekable, bool withPixels, out DecoderOptions options)
+        private static MemoryStream DecoderInput(ImageDecodeLimits limits, Stream seekable, bool withPixels, out DecoderOptions options)
         {
             var position = seekable.Position;
             var format = Image.DetectFormat(Options(limits, true), seekable);
             seekable.Position = position;
             options = Options(limits, !(format is JpegFormat || format is GifFormat));
-            if (!(format is JpegFormat || format is PngFormat || format is WebpFormat))
-            {
-                return seekable;
-            }
             // a picture that is already in memory is read where it is
             ReadOnlySpan<byte> data;
             if (seekable is MemoryStream memory && memory.TryGetBuffer(out var buffer))
@@ -124,6 +120,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
                 data = copy;
             }
             return format is JpegFormat ? JpegSegments.Of(data, withPixels)
+                : format is GifFormat ? GifBlocks.Of(data, limits, withPixels)
                 : format is PngFormat ? PictureChunks.OfPng(data, withPixels)
                 : PictureChunks.OfWebp(data, withPixels ? (int)Math.Min(int.MaxValue, options.MaxFrames) : 0);
         }
@@ -180,7 +177,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             buffer.Position = 0;
             try
             {
-                var source = DecoderInput(limits, buffer, true, out var options);
+                using var source = DecoderInput(limits, buffer, true, out var options);
                 image = Decode(options, source);
                 buffer.Position = 0;
                 return true;
@@ -218,7 +215,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             try
             {
                 seekable.Position = 0;
-                var source = DecoderInput(limits, seekable, false, out var options);
+                using var source = DecoderInput(limits, seekable, false, out var options);
                 var info = Image.Identify(options, source);
                 seekable.Position = 0;
                 if (info == null)
