@@ -101,6 +101,11 @@
     <!-- security: bump to patched version (GHSA-v5pm-xwqc-g5wc) -->
     <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
     <PackageReference Include="VueCliMiddleware" Version="6.0.0" />
+    <!-- security: pin patched transitive dependencies; GHSA-ffhp-5cmr-mj35 (pulled in by Elsa.Server.Api), GHSA-jhxf-6qff-p2jg (pulled in by Microsoft.IdentityModel.Tokens) -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- security: pin patched transitive dependency (GHSA-9j88-vvj5-vhgr, GHSA-gmc6-fwg3-75m5, GHSA-g7hc-96xr-gvvx); pulled in by Elsa.Activities.Email, brings MimeKit with it. Stay on 4.x: 5.x is incompatible with Elsa 2.17 -->
+    <PackageReference Include="MailKit" Version="4.18.2" />
   </ItemGroup>
 
 

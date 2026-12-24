@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Bmp;
 using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
@@ -131,6 +132,7 @@ namespace WalkingTec.Mvvm.Core.Test
                     case "jpeg": img.Save(ms, new JpegEncoder()); break;
                     case "gif": img.Save(ms, new GifEncoder()); break;
                     case "tiff": img.Save(ms, new TiffEncoder()); break;
+                    case "bmp": img.Save(ms, new BmpEncoder()); break;
                 }
             }
             return ms.ToArray();
@@ -296,6 +298,37 @@ namespace WalkingTec.Mvvm.Core.Test
             var bytes = Read(await h.Controller.GetFile(h.Provider, id.ToString(), false, null, 10, 10));
 
             CollectionAssert.AreEqual(original, bytes);
+        }
+
+        [TestMethod]
+        public async Task GetFile_WithASize_ServesABmpAsItIs()
+        {
+            var original = Make(40, 20, "bmp");
+            var id = AddFile(original, "bmp");
+            var h = Make();
+
+            var bytes = Read(await h.Controller.GetFile(h.Provider, id.ToString(), false, null, 10, 10));
+
+            CollectionAssert.AreEqual(original, bytes);
+        }
+
+        [TestMethod]
+        public void UploadImage_WithASize_RefusesABmp_WhichIsStoredWhenNoSizeIsAsked()
+        {
+            var original = Make(40, 20, "bmp");
+            var sized = Make(files: new[] { Form("a.bmp", original) });
+
+            var (refused, _) = UploadAnswer(sized.Controller.UploadImage(sized.Provider, width: 10));
+
+            Assert.AreEqual(404, refused);
+            Assert.AreEqual(0, FileCount());
+
+            var plain = Make(files: new[] { Form("a.bmp", original) });
+            var (code, id) = UploadAnswer(plain.Controller.UploadImage(plain.Provider));
+
+            Assert.AreEqual(200, code);
+            using var dc = new LoginTestContext(_seed);
+            CollectionAssert.AreEqual(original, dc.Set<FileAttachment>().Single(x => x.ID == Guid.Parse(id)).FileData);
         }
 
         [TestMethod]

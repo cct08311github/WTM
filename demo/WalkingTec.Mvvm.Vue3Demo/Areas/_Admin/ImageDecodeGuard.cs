@@ -33,7 +33,7 @@ namespace WalkingTec.Mvvm.Admin.Api
     /// <summary>
     /// Mitigation for ImageSharp 3.1.x advisories (see issue #78): validates format, size and
     /// dimensions from the image header before any full decode of user supplied data.
-    /// Allowed formats: JPEG, PNG, GIF, BMP, WebP. Forwards to <see cref="Framework.ImageDecodeGuard"/>.
+    /// Allowed formats: JPEG, PNG, GIF, WebP. Forwards to <see cref="Framework.ImageDecodeGuard"/>.
     /// </summary>
     public static class ImageDecodeGuard
     {

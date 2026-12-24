@@ -739,6 +739,11 @@ namespace WalkingTec.Mvvm.Core
         {
             DataTable table = new DataTable();
             var connection = this.Database.GetDbConnection();
+            // some providers (MySqlConnector 2.5+) leave a connection that lost its server Broken; it has to be closed before it can be opened again
+            if (connection.State == ConnectionState.Broken)
+            {
+                connection.Close();
+            }
             var isClosed = connection.State == ConnectionState.Closed;
             if (isClosed)
             {
