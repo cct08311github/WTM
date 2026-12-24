@@ -1,7 +1,7 @@
 name: e2e-smoke
 
 # Browser based end-to-end tests (Playwright, Chromium): the LayUI front end against test/WalkingTec.Mvvm.LayUI.E2EHost (#270, #271)
-# and the Vue3Demo SPA with its API (#272). Not a required check. Reports: route coverage baseline of both sites
+# and the Vue3Demo SPA with its API (#272). Required check on dotnet10, so do not add a paths filter. Reports: route coverage baseline of both sites
 # (artifact e2e-route-coverage) and JS function coverage of framework_layui.js (artifact e2e-js-coverage, #271), both also in the
 # step summary; on failure also Playwright traces, screenshots and the server logs (artifact e2e-failure-artifacts).
 # Permission matrix (#273): every action of the route inventory called by anonymous / no-role / limited-role / administrator identities with plain
