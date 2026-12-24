@@ -3,7 +3,6 @@ using System.IO;
 using Microsoft.Extensions.Configuration;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Bmp;
 using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
@@ -71,23 +70,80 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
 
     /// <summary>
     /// Validates format, size and dimensions from the image header before any full decode, and makes thumbnails within <see cref="ImageDecodeLimits"/>.
-    /// Allowed formats: JPEG, PNG, GIF, BMP, WebP. The framework's image endpoints (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a
-    /// size) and the template file API use it; an application that decodes pictures itself should go through it too.
+    /// Allowed formats: JPEG, PNG, GIF, WebP. The decoded image of a PNG or WebP picture and a thumbnail made from it
+    /// carry no EXIF, XMP, ICC profile or text; JPEG and GIF keep theirs (a JPEG thumbnail keeps the EXIF orientation). The framework's image endpoints
+    /// (<c>/_Framework/UploadImage</c>, <c>/_Framework/GetFile</c> with a size) and the template file API use it; an application that decodes pictures
+    /// itself should go through it too.
     /// </summary>
     public static class ImageDecodeGuard
     {
-        // Only the allowed formats are registered, so that Identify/Load never even parse TIFF, TGA, PBM, QOI...
+        // Only the allowed formats are registered, so that Identify/Load never even parse BMP, TIFF, TGA, PBM, QOI...
         // (the default Configuration registers all of them).
         // Embedded colour profiles of uploaded images are not interpreted here.
         private static readonly Configuration RestrictedConfiguration = new Configuration(
             new JpegConfigurationModule(), new PngConfigurationModule(), new GifConfigurationModule(),
-            new BmpConfigurationModule(), new WebpConfigurationModule());
+            new WebpConfigurationModule());
 
-        private static DecoderOptions Options(ImageDecodeLimits limits) => new DecoderOptions
+        private static DecoderOptions Options(ImageDecodeLimits limits, bool skipMetadata) => new DecoderOptions
         {
             Configuration = RestrictedConfiguration,
-            MaxFrames = (uint)Math.Max(1, limits?.MaxFrames ?? ImageDecodeLimits.DefaultMaxFrames)
+            MaxFrames = (uint)Math.Max(1, limits?.MaxFrames ?? ImageDecodeLimits.DefaultMaxFrames),
+            SkipMetadata = skipMetadata
         };
+
+        /// <summary>
+        /// What the decoder reads for the picture that starts at the current position of <paramref name="seekable"/>, and the options to read it with.
+        /// The format is detected by ImageSharp with the same configuration that decodes it, so the two cannot disagree. JPEG and GIF are read from
+        /// <paramref name="seekable"/> itself, which is left where it was. PNG and WebP are read from a copy that is rebuilt from the chunks of the
+        /// pixels (see <see cref="PictureChunks"/>); that of a PNG has its image data only with <paramref name="withPixels"/>, which requires that
+        /// <see cref="Validate(Stream, ImageDecodeLimits, out string)"/> has accepted the same bytes. Throws when the content is none of the allowed
+        /// formats or its layout is not the expected one.
+        /// </summary>
+        private static Stream DecoderInput(ImageDecodeLimits limits, Stream seekable, bool withPixels, out DecoderOptions options)
+        {
+            var position = seekable.Position;
+            var format = Image.DetectFormat(Options(limits, true), seekable);
+            seekable.Position = position;
+            options = Options(limits, !(format is JpegFormat || format is GifFormat));
+            if (!(format is PngFormat || format is WebpFormat))
+            {
+                return seekable;
+            }
+            // a picture that is already in memory is read where it is
+            ReadOnlySpan<byte> data;
+            if (seekable is MemoryStream memory && memory.TryGetBuffer(out var buffer))
+            {
+                data = buffer.AsSpan((int)position);
+            }
+            else
+            {
+                var copy = new byte[seekable.Length - position];
+                seekable.ReadExactly(copy);
+                seekable.Position = position;
+                data = copy;
+            }
+            return format is PngFormat ? PictureChunks.OfPng(data, withPixels) : PictureChunks.OfWebp(data);
+        }
+
+        // a decoded PNG or WebP picture carries no metadata
+        private static Image Decode(DecoderOptions options, Stream source)
+        {
+            var image = Image.Load(options, source);
+            if (options.SkipMetadata)
+            {
+                image.Metadata.ExifProfile = null;
+                image.Metadata.XmpProfile = null;
+                image.Metadata.IccProfile = null;
+                image.Metadata.GetPngMetadata().TextData.Clear();
+                foreach (var frame in image.Frames)
+                {
+                    frame.Metadata.ExifProfile = null;
+                    frame.Metadata.XmpProfile = null;
+                    frame.Metadata.IccProfile = null;
+                }
+            }
+            return image;
+        }
 
         /// <summary>
         /// Validates the stream and, if it passes, fully decodes it. Returns false (image == null) otherwise.
@@ -121,7 +177,8 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             buffer.Position = 0;
             try
             {
-                image = Image.Load(Options(limits), buffer);
+                var source = DecoderInput(limits, buffer, true, out var options);
+                image = Decode(options, source);
                 buffer.Position = 0;
                 return true;
             }
@@ -133,7 +190,9 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             }
         }
 
-        /// <summary>Header-only validation (format allowlist, byte size, pixel dimensions). The stream must be seekable.</summary>
+        /// <summary>
+        /// Header-only validation (format allowlist, byte size, pixel dimensions, chunk layout); the pixels are not read. The stream must be seekable.
+        /// </summary>
         public static bool Validate(Stream seekable, ImageDecodeLimits limits, out string error)
         {
             return Validate(seekable, limits, out _, out error);
@@ -141,7 +200,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
 
         /// <summary>
         /// Same as the other overload, and also says which format the header has, as the file name extension it is stored under
-        /// (<c>jpg</c>, <c>png</c>, <c>gif</c>, <c>bmp</c> or <c>webp</c>); null when the image is rejected.
+        /// (<c>jpg</c>, <c>png</c>, <c>gif</c> or <c>webp</c>); null when the image is rejected.
         /// </summary>
         public static bool Validate(Stream seekable, ImageDecodeLimits limits, out string extension, out string error)
         {
@@ -156,7 +215,8 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             try
             {
                 seekable.Position = 0;
-                var info = Image.Identify(Options(limits), seekable);
+                var source = DecoderInput(limits, seekable, false, out var options);
+                var info = Image.Identify(options, source);
                 seekable.Position = 0;
                 if (info == null)
                 {
@@ -306,14 +366,12 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             if (format is JpegFormat) return "jpg";
             if (format is PngFormat) return "png";
             if (format is GifFormat) return "gif";
-            if (format is BmpFormat) return "bmp";
             return "webp";
         }
 
         private static bool IsAllowed(IImageFormat format)
         {
-            return format is JpegFormat || format is PngFormat || format is GifFormat
-                || format is BmpFormat || format is WebpFormat;
+            return format is JpegFormat || format is PngFormat || format is GifFormat || format is WebpFormat;
         }
 
         private static bool TryBuffer(Stream input, ImageDecodeLimits limits, out MemoryStream ms, out string error)

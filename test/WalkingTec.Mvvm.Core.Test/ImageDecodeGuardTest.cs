@@ -38,7 +38,6 @@ namespace WalkingTec.Mvvm.Core.Test
         [DataRow("png")]
         [DataRow("jpeg")]
         [DataRow("gif")]
-        [DataRow("bmp")]
         [DataRow("webp")]
         public void AllowedFormatsPass(string format)
         {
@@ -57,6 +56,16 @@ namespace WalkingTec.Mvvm.Core.Test
         public void TiffIsRejected()
         {
             using var ms = Make(16, 8, "tiff");
+            var ok = ImageDecodeGuard.TryLoad(ms, new ImageDecodeLimits(), out var image, out var error);
+            Assert.IsFalse(ok);
+            Assert.IsNull(image);
+            Assert.IsNotNull(error);
+        }
+
+        [TestMethod]
+        public void BmpIsRejected()
+        {
+            using var ms = Make(16, 8, "bmp");
             var ok = ImageDecodeGuard.TryLoad(ms, new ImageDecodeLimits(), out var image, out var error);
             Assert.IsFalse(ok);
             Assert.IsNull(image);
@@ -84,7 +93,7 @@ namespace WalkingTec.Mvvm.Core.Test
         [TestMethod]
         public void OversizedBytesAreRejected()
         {
-            using var ms = Make(64, 64, "bmp");
+            using var ms = Make(64, 64, "jpeg");
             var limits = new ImageDecodeLimits { MaxBytes = 100 };
             Assert.IsTrue(ms.Length > 100);
             Assert.IsFalse(ImageDecodeGuard.TryLoad(ms, limits, out var image, out _));
@@ -94,7 +103,7 @@ namespace WalkingTec.Mvvm.Core.Test
         [TestMethod]
         public void OversizedBytesAreRejectedForNonSeekableStream()
         {
-            using var inner = Make(64, 64, "bmp");
+            using var inner = Make(64, 64, "jpeg");
             using var ns = new NonSeekableStream(inner);
             var limits = new ImageDecodeLimits { MaxBytes = 100 };
             Assert.IsFalse(ImageDecodeGuard.TryLoad(ns, limits, out var image, out _));

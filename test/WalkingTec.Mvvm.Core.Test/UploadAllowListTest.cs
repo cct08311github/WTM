@@ -962,7 +962,6 @@ namespace WalkingTec.Mvvm.Core.Test
         [DataRow("png", "png")]
         [DataRow("jpg", "jpg")]
         [DataRow("gif", "gif")]
-        [DataRow("bmp", "bmp")]
         [DataRow("webp", "webp")]
         public void UEditorBase64_StoresAPicture_UnderTheExtensionOfTheDetectedFormat(string kind, string expectedExt)
         {
@@ -1026,6 +1025,15 @@ namespace WalkingTec.Mvvm.Core.Test
 
                 AssertUEditorFailure(Json(h.Controller.UploadForLayUIUEditor(h.Provider)));
             }
+            Assert.AreEqual(0, Stored().Count);
+        }
+
+        [TestMethod]
+        public void UEditorBase64_ABmp_IsRefused()
+        {
+            var h = Make(fields: Scrawl(Picture("bmp")));
+
+            AssertUEditorFailure(Json(h.Controller.UploadForLayUIUEditor(h.Provider)));
             Assert.AreEqual(0, Stored().Count);
         }
 
@@ -1138,6 +1146,21 @@ namespace WalkingTec.Mvvm.Core.Test
 
             Assert.AreEqual(400, Status(SpaFileApi.UploadImage(bad.Spa, bad.Provider, 10, 10, null, null, null, null, null, null, resize)));
             Assert.AreEqual(1, seen.Count, "no thumbnail is made for a file that is refused");
+        }
+
+        [TestMethod]
+        public void Spa_UploadImage_WithASize_RefusesABmp_WhichAPlainUploadStillStores()
+        {
+            var data = Picture("bmp");
+            var sized = Make(files: new[] { Form("photo.bmp", data) });
+            var plain = Make(files: new[] { Form("photo.bmp", data) });
+
+            var refused = SpaFileApi.UploadImage(sized.Spa, sized.Provider, 10, 10, null, null, null, null, null, null, ImageDecodeGuard.CreateResizer(() => new ImageDecodeLimits()));
+
+            Assert.AreNotEqual(200, Status(refused));
+            Assert.AreEqual(0, Stored().Count);
+            Assert.AreEqual(200, Status(SpaFileApi.Upload(plain.Spa, plain.Provider, null, null, null, null, null, null)));
+            CollectionAssert.AreEqual(data, Stored().Single().FileData);
         }
 
         [TestMethod]
