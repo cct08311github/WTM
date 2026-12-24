@@ -199,9 +199,10 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
         /// <summary>
         /// A copy of the WebP in one of three layouts: a bitstream; VP8X and one picture; or VP8X, ANIM and frames of one picture each. A picture is a
         /// bitstream (VP8 or VP8L) with at most one ALPH before it. A frame lies within the canvas, whose size is the one that is checked against the limits,
-        /// and its bitstream has the size of the frame.
+        /// and its bitstream has the size of the frame. The first <paramref name="decodedPictures"/> pictures also pass <see cref="WebpCodeGroups.Require"/>;
+        /// the caller checks the size in the header against its limits before it asks for that.
         /// </summary>
-        public static MemoryStream OfWebp(ReadOnlySpan<byte> data)
+        public static MemoryStream OfWebp(ReadOnlySpan<byte> data, int decodedPictures)
         {
             const int header = 12;
             var rv = new MemoryStream(data.Length);
@@ -220,10 +221,14 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
                 var fields = payload.ToArray();
                 fields[0] &= unchecked((byte)~0x2C);
                 WriteWebpChunk(rv, name, fields);
-                CopyWebpPicture(data, position, rv, false, new Size(ReadUInt24(payload, 4) + 1, ReadUInt24(payload, 7) + 1));
+                CopyWebpPicture(data, position, rv, false, new Size(ReadUInt24(payload, 4) + 1, ReadUInt24(payload, 7) + 1), decodedPictures);
             }
             else if (name == "VP8 " || name == "VP8L")
             {
+                if (decodedPictures > 0)
+                {
+                    RequireCodeGroups(name, payload, default);
+                }
                 WriteWebpChunk(rv, name, payload);
             }
             else
@@ -237,9 +242,10 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
 
         // Copies up to the first bitstream and ignores what follows it. The size is that of the frame, or of the canvas outside of a frame; there an ANIM
         // chunk before the bitstream makes it an animation.
-        private static void CopyWebpPicture(ReadOnlySpan<byte> data, int position, MemoryStream rv, bool inFrame, Size size)
+        private static void CopyWebpPicture(ReadOnlySpan<byte> data, int position, MemoryStream rv, bool inFrame, Size size, int decodedPictures)
         {
             var alpha = false;
+            scoped ReadOnlySpan<byte> alphaData = default;
             while (NextWebpChunk(data, ref position, out var name, out var payload))
             {
                 switch (name)
@@ -250,16 +256,21 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
                         {
                             throw InvalidWebp();
                         }
+                        if (decodedPictures > 0)
+                        {
+                            RequireCodeGroups(name, payload, alphaData);
+                        }
                         WriteWebpChunk(rv, name, payload);
                         return;
                     case "ALPH" when !alpha:
                         WriteWebpChunk(rv, name, payload);
                         alpha = true;
+                        alphaData = payload;
                         break;
                     case "ANIM" when !inFrame && !alpha:
                         RequireSize(payload, 6);
                         WriteWebpChunk(rv, name, payload);
-                        CopyWebpFrames(data, position, rv, size);
+                        CopyWebpFrames(data, position, rv, size, decodedPictures);
                         return;
                     case "ALPH":
                     case "ANIM":
@@ -270,7 +281,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             throw InvalidWebp();
         }
 
-        private static void CopyWebpFrames(ReadOnlySpan<byte> data, int position, MemoryStream rv, Size canvas)
+        private static void CopyWebpFrames(ReadOnlySpan<byte> data, int position, MemoryStream rv, Size canvas, int decodedPictures)
         {
             // position, size, duration and flags of a frame, which precede its own chunks
             const int frameHeader = 16;
@@ -291,7 +302,7 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
                     }
                     var size = (int)rv.Length + 4;
                     WriteWebpChunk(rv, name, payload.Slice(0, frameHeader));
-                    CopyWebpPicture(payload.Slice(frameHeader), 0, rv, true, frame);
+                    CopyWebpPicture(payload.Slice(frameHeader), 0, rv, true, frame, decodedPictures - frames);
                     WriteSize(rv, size);
                     frames++;
                 }
@@ -299,6 +310,20 @@ namespace WalkingTec.Mvvm.Mvc.Imaging
             if (frames == 0)
             {
                 throw InvalidWebp();
+            }
+        }
+
+        // a VP8L bitstream, and the transparency of a VP8 bitstream when it is compressed the same way
+        private static void RequireCodeGroups(string name, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> alpha)
+        {
+            var size = BitstreamSize(name, payload);
+            if (name == "VP8L")
+            {
+                WebpCodeGroups.Require(payload.Slice(5), size);
+            }
+            else if (alpha.Length > 0 && (alpha[0] & 3) == 1)
+            {
+                WebpCodeGroups.Require(alpha.Slice(1), size);
             }
         }
 

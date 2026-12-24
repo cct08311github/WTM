@@ -205,7 +205,7 @@ git merge --no-ff upstream/dotnet10
 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`、`Filters/PrivilegeFilter.cs`（註解）、`Helper/FrameworkServiceExtension.cs` | `Upload*`、`GetFile`、`ViewFile`、`GetFileName` 依第 28 節檢查並決定連線；`IFileAccessPolicy` 預設註冊與啟動記錄 | 第 28 節 |
 | `src/WalkingTec.Mvvm.TagHelpers.LayUI/Common/LayuiUIService.cs`、`ImageTagHelper.cs`、`Abstraction/BaseElementTag.cs`、`Form/{Upload,MultiUpload,Display,RichText}*.cs` | 檔案連結與上傳連結帶參考 | 第 28 節 |
 | `test/WalkingTec.Mvvm.Test.Mock/MockWtmContext.cs` | 選用參數 `loggerFactory`、`configs`、`fileAccessPolicy`；預設空的 `Request.Query` | 第 28 節 |
-| 圖片解碼限制 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`（`UploadImage`、`GetFile`）、`Helper/ImageDecodeGuard.cs`（新增）、`demo/WalkingTec.Mvvm.Vue3Demo/Areas/_Admin/ImageDecodeGuard.cs`、`Controllers/FileApiController.cs`（`ResizeImage`） | 縮略圖在解碼前先檢查格式、大小與尺寸，上限由 `ImageUploadLimits` 設定；規則移到框架，demo 保留原有的型別與方法 | 第 30、44 節 |
+| 圖片解碼限制 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs`（`UploadImage`、`GetFile`）、`Helper/ImageDecodeGuard.cs`（新增）、`demo/WalkingTec.Mvvm.Vue3Demo/Areas/_Admin/ImageDecodeGuard.cs`、`Controllers/FileApiController.cs`（`ResizeImage`） | 縮略圖在解碼前先檢查格式、大小與尺寸，上限由 `ImageUploadLimits` 設定；規則移到框架，demo 保留原有的型別與方法 | 第 30、44、45 節 |
 | `src/WalkingTec.Mvvm.Core/Json/FileAttachmentOutputExclusion.cs`（新增）、`src/WalkingTec.Mvvm.Mvc/Helper/MvcOptionExtension.cs` | `UseWtmJsonOptions` 在輸出時排除 `FileAttachment` 的儲存細節（`Path`、`ExtraInfo`、`SaveMode`、`HandlerInfo`、`FileData`），輸入與伺服器端程式不受影響 | 第 31 節 |
 | `src/WalkingTec.Mvvm.Mvc/CodeGenVM.cs`、`CodeGenListVM.cs` | `MainDir` 在沒有（或不含 `bin/Debug`、`bin/Release` 的）`EntryDir` 時維持未設定，不再丟 `ArgumentOutOfRangeException`；`MainNS` 在沒有 `MainDir` 時回傳空字串，不再丟 `NullReferenceException`（model 驗證會讀取 `MainNS`）；輸出目錄改由伺服器端計算並限制在允許的根目錄內（`UseServerDirectories`、`GetInputErrors`）；`SelectedModel` 對應不到型別時，`InitVM` 與其餘各處不再把 `Type.GetType` 的結果（null）直接用在 `MakeGenericType` 等處而丟 `ArgumentNullException`／`NullReferenceException`，改由 `GetInputErrors` 回報一般的驗證訊息（解析集中在 `CodeGenPathGuard.TryGetType`） | #178、#276、#353 |
 | `src/WalkingTec.Mvvm.Mvc/_FrameworkController.cs` | `Error()` 對沒有 `IExceptionHandlerPathFeature`、`TargetSite`（或其 `DeclaringType`）、`RemoteIpAddress` 的情況做空值檢查，不再自己拋例外（有 `TargetSite` 的例外走原來的路徑） | #292 |
@@ -1491,7 +1491,8 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 | PNG 影像資料不完整 | 影像資料不足所有列或 zlib 標頭不合法時不解碼；壓縮資料剛好在最後一列之後結束時，會核對其 zlib 檢查碼，不符也不解碼（原本資料不足時會得到部分空白的圖片，zlib 檢查碼不核對）。`Validate`／`TryDecodeBase64` 只檢查檔頭與區塊，不讀像素，因此仍會通過 |
 | PNG 的順序與成本 | 尺寸上限先依檔頭判斷，通過才讀像素。重建時只逐段處理，不在記憶體保留未壓縮的像素；縮圖因此多出一次解壓縮與快速壓縮的時間，並多用到檔案內容與重新壓縮後影像資料的暫存副本 |
 | 動畫 | 動畫 WebP 的影格數仍由 `MaxFrames` 決定，每個影格都必須落在畫布內，且影格內圖片標頭的寬高須與該影格相同，否則拒絕（尺寸上限依畫布判斷）；動畫 PNG 一律只取預設影像（原本在 `MaxFrames` 較大時可能被拒絕，現在同樣取預設影像） |
-| JPEG、GIF | 不變；JPEG 縮圖保留 EXIF 方向 |
+| GIF | 見第 45 節 |
+| JPEG | 縮圖保留 EXIF 方向與 ICC 色彩描述檔；其他規則見第 45 節 |
 | 格式判斷 | 由 ImageSharp 以解碼所用的同一組設定從串流內容判斷，不看檔名 |
 | 設定與 API | 無新設定；公開 API 的簽章不變 |
 
@@ -1516,3 +1517,56 @@ Excel 把日期存成「數值（日期序列值）＋日期數字格式」。�
 **回滾**：還原該 PR 即可，不涉及資料格式。
 
 **測試**：Core.Test 的 `ImageMetadataDecodeTest`、`DataContextBrokenConnectionTest`、`ElsaSmtpCompatibilityTest`（Elsa 寄信服務經 loopback 寄出一封信），以及 `ImageDecodeGuardTest`、`FrameworkImageEndpointsTest`、`UploadAllowListTest` 的 BMP 案例。
+
+## 45. JPEG、GIF 與無損 WebP 的解碼前檢查（#574，行為變更）
+
+**範圍**：`ImageDecodeGuard`（第 30、44 節）處理 JPEG、GIF 與 WebP 的方式，因此包含帶尺寸的 `/_Framework/UploadImage` 與 `/_Framework/GetFile`、範本檔案 API 的縮圖，以及直接呼叫 `ImageDecodeGuard` 的程式。不變：原始檔案的內容、不帶尺寸的上傳與讀取、PNG、`ImageUploadLimits` 的設定。
+
+**JPEG**：解碼器讀的是由下列部分重新組成的副本（`JpegSegments`），做法與第 44 節的 PNG、WebP 相同。
+
+| 項目 | 行為 |
+|---|---|
+| 保留 | 影格標頭、量化表、霍夫曼表與算術編碼表、重新起始間隔、所有掃描、JFIF 的解析度（不含其縮圖）、Adobe 的色彩模型標記、EXIF 方向、ICC 色彩描述檔 |
+| EXIF | 只取第一份 EXIF 的第一個目錄中的方向（1 到 8），重新寫成只有這一項的 EXIF；相機資訊、GPS、EXIF 中的解析度等不帶入 |
+| ICC 色彩描述檔 | 第一個掃描之前的各段依檔案中的順序接成一份，以最少的區段寫出；超過 4 MiB 時略過描述檔，圖片照常解碼 |
+| 不保留 | XMP、IPTC、註解、其他應用區段、第一個影像結尾之後的內容（例如 MPO 的第二張圖） |
+| 影格標頭 | 只有一個，且在第一個掃描之前；霍夫曼表與算術編碼表的內容與區段長度相符。`Validate` 也檢查這些規則 |
+| 算術編碼 | 只接受循序式，且不能設定重新起始間隔。漸進式由 `Validate` 即拒絕 |
+| 循序式 JPEG | 每個成分只編碼一次（可以一個掃描包含全部成分，也可以每個成分各一個掃描） |
+| 漸進式 JPEG | 最多 32 個掃描，且平均每個係數最多編碼 4 次。libjpeg-turbo 的標準腳本為灰階 6 個、YCbCr 10 個、RGB 14 個、CMYK 18 個掃描，mozjpeg 三個成分最多 11 個，每個係數最多 3 次；mozjpeg 依圖片搜尋的腳本最多 4 次 |
+
+**GIF**：解碼器讀的也是重新組成的副本（`GifBlocks`）。
+
+| 項目 | 行為 |
+|---|---|
+| 保留 | 標頭、全域色彩表、重複次數，以及前 `MaxFrames` 個影格的圖形控制（延遲、透明色、處置方式）、位置與尺寸、區域色彩表與影像資料 |
+| 不保留 | 註解、文字、XMP 與其他擴充區塊、之後的影格、結尾之後的內容 |
+| 影格數 | 解碼結果最多為 `MaxFrames` 個影格，與處置方式無關 |
+| 影格尺寸 | 除了畫布，每個影格本身的寬、高與像素數也須在 `MaxWidth`、`MaxHeight`、`MaxPixels` 之內；`Validate` 也檢查。影格可以超出畫布，超出的部分照原本的方式略去 |
+| 影像資料 | 到影格的最後一個像素所在的區塊為止。資料不足的影格照常解碼，但視為最後一個影格 |
+
+**WebP**：無損壓縮（VP8L）的圖片，以及有損圖片中以相同方式壓縮的透明度，其前置碼的組數不得超過圖片分割的區塊數，且最多 4096 組（`WebpCodeGroups`，讀到指定各區塊組別的影像為止，不解碼像素）。目前的 libwebp 與 ImageSharp 編碼器最多使用 2600 個區塊。動畫只檢查會解碼的影格（`MaxFrames`）。
+
+**檢查順序**：掃描與前置碼的規則在 `TryLoad`、`Resize` 讀取像素時檢查，此時尺寸上限已依檔頭判斷過；`Validate`／`TryDecodeBase64` 不讀像素，仍會通過；影格標頭、表與 GIF 影格尺寸的規則則兩者都檢查。不符規則時的結果與其他無法解析的圖片相同：帶尺寸的 `UploadImage` 拒絕且不儲存，帶尺寸的 `GetFile` 輸出原檔。
+
+**設定與 API**：無新設定；公開 API 的簽章不變。
+
+**為什麼必要**：`ImageUploadLimits` 以檔案大小與尺寸表示處理一張圖片的上限；解碼端只取需要的資料，並要求符合編碼器實際產生的結構，讓這些上限對每種格式都適用於實際解碼的內容。
+
+**考慮過的替代方案**：(1) 捨棄 ICC 色彩描述檔：手機照片多為廣色域，縮圖顏色會改變。(2) 不接受無損 WebP：會拒絕一般的圖形與截圖。(3) 在 `ImageDecodeGuard` 內限制同時解碼的數量：API 是同步的，等待會佔用執行緒，忙碌時直接拒絕則會讓正常的上傳失敗，而且回傳的 `Image` 在呼叫端釋放前仍佔用記憶體。需要限制同時處理量的應用，請在端點使用 ASP.NET Core 的 rate limiting（concurrency limiter），並依主機記憶體調整 `ImageUploadLimits`。
+
+**影響與遷移**：
+- 一般編碼器產生的 JPEG、GIF、WebP 不需要處理，像素不變。
+- 從 `TryLoad` 取得的 JPEG 或其縮圖讀取相機資訊、GPS、XMP、IPTC 或註解的程式（GIF 為註解與 XMP），請改從原始檔案讀取。
+- 沒有 JFIF 解析度、只在 EXIF 記錄解析度的 JPEG，解碼結果的解析度是預設值；像素尺寸不變。
+- 使用算術編碼且設定重新起始間隔的 JPEG（一般相機與軟體不使用），請改用霍夫曼編碼或取消間隔。
+- 漸進式的算術編碼 JPEG，請改用霍夫曼編碼或循序式。
+- 影格尺寸超出上限的 GIF，請重新輸出，或調整 `ImageUploadLimits`。
+- 以自訂掃描腳本產生、超出上表的漸進式 JPEG，請用標準設定重新輸出。
+- 自行保留舊版獨立 `ImageDecodeGuard.cs` 的應用，與第 44 節相同，須換成目前範本的版本。
+
+**LayUI 影響**：受保護路徑的程式碼沒有修改；LayUI 上傳控件設定 `ThumbWidth`／`ThumbHeight` 時適用上述規則。
+
+**回滾**：還原該次提交即可，不涉及資料格式。
+
+**測試**：Core.Test 的 `ImageLayoutDecodeTest`（保留的部分、方向、色彩描述檔、像素不變、掃描數、GIF 的影格與尺寸、前置碼組數）與 `ImageMetadataDecodeTest`。

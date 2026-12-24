@@ -139,7 +139,7 @@ namespace WalkingTec.Mvvm.Core.Test
             var input = (Stream)method.Invoke(null, arguments);
 
             Assert.AreEqual(skipped, ((DecoderOptions)arguments[3]).SkipMetadata);
-            Assert.AreEqual(!skipped, ReferenceEquals(stream, input), "JPEG and GIF are read as they are");
+            Assert.AreNotSame(stream, input, "every format is read from a copy");
             Assert.AreEqual(5, stream.Position, "the stream is left where it was");
         }
 
@@ -450,6 +450,8 @@ namespace WalkingTec.Mvvm.Core.Test
 
         // the caller's stream may or may not give access to its buffer
         [TestMethod]
+        [DataRow("gif")]
+        [DataRow("jpg")]
         [DataRow("png")]
         [DataRow("webp")]
         public void TheCopyIsTheSameForEveryKindOfStream(string format)
